@@ -11,7 +11,7 @@ uses
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
   OpenApi.Http.FpHttp,
 {$ENDIF}{$ENDIF}
-  SysUtils, OpenApi.Json, OpenApi.Http, TestHarness;
+  SysUtils, Classes, OpenApi.Json, OpenApi.Http, TestHarness;
 
 procedure TestHeaders;
 var
@@ -398,6 +398,119 @@ begin
     T.Free;
   end;
 end;
+
+{ Retries because badssl.com sometimes resets a connection; Verdict = 1 accepted, 0 rejected for
+  a certificate reason, -1 no verdict. }
+function TlsVerdict(T: THttpTransport; const Url: string; out Msg: string): Integer;
+var
+  Attempt: Integer;
+begin
+  Result := -1;
+  Msg := '';
+  for Attempt := 1 to 5 do
+  begin
+    if not TransportRejects(T, Url, Msg) then
+    begin
+      Result := 1;
+      Exit;
+    end;
+    if IsCertificateFailure(Msg) then
+    begin
+      Result := 0;
+      Exit;
+    end;
+  end;
+end;
+
+{ True for a c_rehash directory: it holds <hash>.0 entries. }
+function HasHashedCerts(const Dir: string): Boolean;
+var
+  SR: TSearchRec;
+begin
+  Result := FindFirst(Dir + '/*.0', faAnyFile, SR) = 0;
+  FindClose(SR);
+end;
+
+procedure TestTlsCaFileAndPath;
+var
+  T: TFpHttpTransport;
+  Msg, Bundle, Dir, Other: string;
+  Pem: AnsiString;
+  FS: TFileStream;
+  I: Integer;
+const
+  Bundles: array[0..3] of string = ('/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt',
+    '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem');
+  Dirs: array[0..1] of string = ('/etc/ssl/certs', '/etc/pki/tls/certs');
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  Bundle := '';
+  for I := 0 to High(Bundles) do
+    if FileExists(Bundles[I]) then
+    begin
+      Bundle := Bundles[I];
+      Break;
+    end;
+  if Bundle = '' then
+    Skip('no system CA bundle file found')
+  else
+  begin
+    T := TFpHttpTransport.Create;
+    try
+      T.CaFile := Bundle;
+      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 1, 'CaFile alone accepts a valid certificate: ' + Msg);
+    finally
+      T.Free;
+    end;
+    // a bundle with an unrelated CA only: the chain cannot be built, so it is rejected
+    Other := GetTempDir + 'openapi-pascal-unrelated-ca.pem';
+    Pem := AnsiString(
+      '-----BEGIN CERTIFICATE-----' + #10 +
+      'MIIBbjCCARSgAwIBAgIUdpHsLRUWEKbGsQSs3zwlew8jxiIwCgYIKoZIzj0EAwIw' + #10 +
+      'HDEaMBgGA1UEAwwRVW5yZWxhdGVkIFRlc3QgQ0EwIBcNMjYxMjA1MDc1ODEyWhgP' + #10 +
+      'MjEyNjExMTEwNzU4MTJaMBwxGjAYBgNVBAMMEVVucmVsYXRlZCBUZXN0IENBMFkw' + #10 +
+      'EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK6jI/k8GOn3OJJS7B2Ls1iPtj79kyDh4' + #10 +
+      'MtnzDG8qZgZ5muRRY/oYglvhtjl24zWDk5R+Ss4DndnWUooVx3DQsaMyMDAwHQYD' + #10 +
+      'VR0OBBYEFIdo2iRLBNIZ5/c2qURn9fK8BC/9MA8GA1UdEwEB/wQFMAMBAf8wCgYI' + #10 +
+      'KoZIzj0EAwIDSAAwRQIgbGEm7/9tWRUjtPGDUx9nXTLRYuVghB8tOJxOgJjxcLIC' + #10 +
+      'IQDW7ZaeHDTaJtFiu6suMmGH6yYurdGY82JvBgO9lofp4Q==' + #10 +
+      '-----END CERTIFICATE-----' + #10);
+    FS := TFileStream.Create(Other, fmCreate);
+    try
+      FS.WriteBuffer(Pem[1], Length(Pem));
+    finally
+      FS.Free;
+    end;
+    T := TFpHttpTransport.Create;
+    try
+      T.CaFile := Other;
+      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 0, 'CaFile with an unrelated CA rejects: ' + Msg);
+    finally
+      T.Free;
+      DeleteFile(Other);
+    end;
+  end;
+  Dir := '';
+  for I := 0 to High(Dirs) do
+    if HasHashedCerts(Dirs[I]) then
+    begin
+      Dir := Dirs[I];
+      Break;
+    end;
+  if Dir = '' then
+    Skip('no hashed CA directory found')
+  else
+  begin
+    T := TFpHttpTransport.Create;
+    try
+      T.CaPath := Dir;
+      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 1, 'CaPath alone accepts a valid certificate: ' + Msg);
+    finally
+      T.Free;
+    end;
+  end;
+end;
 {$ENDIF}{$ENDIF}
 
 procedure RunHttpTests;
@@ -418,6 +531,7 @@ begin
   RunTest('tls accepts valid certificate', TestTlsValid);
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
   RunTest('tls fphttp options', TestTlsFpOptions);
+  RunTest('tls fphttp CaFile and CaPath', TestTlsCaFileAndPath);
 {$ENDIF}{$ENDIF}
 end;
 
