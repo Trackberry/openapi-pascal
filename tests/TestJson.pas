@@ -162,7 +162,7 @@ procedure TestEscapes;
 var
   N: TJsonNode;
 begin
-  N := TJsonNode.Parse('"q\"b\\s\/\b\f\n\r\tAé€"');
+  N := TJsonNode.Parse('"q\"b\\s\/\b\f\n\r\tA\u00e9\u20ac"');
   try
     CheckEqualStr('q"b\s/'#8#12#10#13#9'A' + EAcute + Euro, N.AsString, 'escape decoding');
   finally
@@ -175,7 +175,7 @@ var
   N: TJsonNode;
   S: string;
 begin
-  N := TJsonNode.Parse('"😀"');
+  N := TJsonNode.Parse('"\ud83d\ude00"');
   try
     S := N.AsString;
     CheckEqualInt(2, Length(S), 'pair is two UTF-16 units');
@@ -432,7 +432,7 @@ var
 begin
   Src := '{"k' + EAcute + '":"' + Euro + Emoji + '"}';
   CheckEqualStr(Src, RoundTrip(Src), 'non-ASCII survives parse and ToJson');
-  CheckEqualStr(Src, RoundTrip('{"ké":"€😀"}'), 'escaped input is written as characters');
+  CheckEqualStr(Src, RoundTrip('{"k\u00e9":"\u20ac\ud83d\ude00"}'), 'escaped input is written as characters');
 end;
 
 procedure RunJsonTests;
