@@ -47,10 +47,10 @@ class FpcCompileTest < Minitest::Test
   end
 
   # +runtime+ is another copy of the runtime (see the runtime namespace test): compiled with the rest.
-  def compile(args, out_dir, runtime: nil)
+  def compile(args, out_dir, runtime: nil, unit_dir: out_dir)
     runtime_args = runtime ? ["-Fu#{runtime}"] : ["-Fu#{runtime_build}", "-Fu#{RUNTIME}"]
     out, status = Open3.capture2e(fpc, "-MDELPHIUNICODE", "-Sh", "-vewh", "-gh", *runtime_args, *args,
-                                  "-FE#{out_dir}", "-FU#{out_dir}")
+                                  "-FE#{out_dir}", "-FU#{unit_dir}")
     assert status.success?, "fpc failed:\n#{out.lines.grep(/Error|Fatal/).first(10).join}"
     # the generated units, the runtime and the probe must all compile without a warning or a hint
     assert_empty FpcOutput.problems(out).first(20), "compiler warnings or hints"
@@ -64,7 +64,8 @@ class FpcCompileTest < Minitest::Test
     units = prefix_dirs.map { |d| "-Fu#{d}" }
     compile([*units, File.join(dir, "Probe.pas")], build, runtime: runtime)
     prefix_dirs.flat_map { |d| Dir[File.join(d, "*.pas")] }.sort.each do |unit|
-      unit_build = File.join(dir, "build-#{File.basename(unit, '.pas')}")
+      # one unit directory for all: the models unit is compiled once, not once per tag unit
+      unit_build = File.join(dir, "build-units")
       FileUtils.mkdir_p(unit_build)
       compile([*units, unit], unit_build, runtime: runtime)
     end
@@ -197,7 +198,7 @@ class FpcCompileTest < Minitest::Test
       program = <<~PAS
         program Probe;
         {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
-        uses SysUtils, OpenApi.Json, OpenApi.Http, OpenApi.Client, Sh.Models, Sh.Api;
+        uses SysUtils, OpenApi.Json, OpenApi.Http, OpenApi.Client, Sh.Models, Sh.Api.Things;
         type
           TStub = class(OpenApi.Http.THttpTransport)
           public
@@ -575,7 +576,7 @@ class FpcCompileTest < Minitest::Test
         {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
         uses
         {$IFDEF FPC}SysUtils, Generics.Collections{$ELSE}System.SysUtils, System.Generics.Collections{$ENDIF},
-          OpenApi.Json, OpenApi.Http, OpenApi.Client, Mdn.Models, Mdn.Api;
+          OpenApi.Json, OpenApi.Http, OpenApi.Client, Mdn.Models, Mdn.Api.Shipments;
         type
           TStub = class(THttpTransport)
           public

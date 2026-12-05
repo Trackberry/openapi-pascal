@@ -23,7 +23,7 @@ module OpenApiPascal
       @header_comment = header_comment
     end
 
-    # Returns { "Prefix.Models.pas" => source, "Prefix.Api.pas" => source }.
+    # Returns { "Prefix.Models.pas" => source, "Prefix.Api.<Tag>.pas" => source, ... }: one unit per tag, in tag order.
     def generate
       Q.namespace = @runtime_namespace
       generate_units.transform_values { |source| Runtime.rename_references(source, @runtime_namespace) }
@@ -56,10 +56,31 @@ module OpenApiPascal
 
       models = ModelsEmitter.new(schemas, unit_name: models_unit, version_const: version_const,
                                           api_version: @spec.info["version"].to_s, header: header).render
-      api = ApiEmitter.new(operations.apis, operations.skipped, unit_name: api_unit, models_unit: models_unit,
-                                                                header: header,
-                                                                model_symbols: model_symbols(schemas)).render
-      { "#{models_unit}.pas" => models, "#{api_unit}.pas" => api }
+      files = { "#{models_unit}.pas" => models }
+      symbols = model_symbols(schemas)
+      api_unit_names(operations.apis, api_unit).each do |api, unit_name|
+        skipped = operations.skipped.select { |op| op.tag == api.tag }
+        files["#{unit_name}.pas"] = ApiEmitter.new([api], skipped, unit_name: unit_name, models_unit: models_unit,
+                                                                  header: header, model_symbols: symbols).render
+      end
+      files
+    end
+
+    # [[ApiDef, unit name], ...]: <Prefix>.Api.<Tag>, the tag in PascalCase (unique ignoring case).
+    # A tag that has no mapped operation gets no unit.
+    def api_unit_names(apis, api_unit)
+      used = Set.new
+      apis.map do |api|
+        base = Naming.pascal(api.tag)
+        name = base
+        n = 2
+        while used.include?(name.downcase)
+          name = "#{base}#{n}"
+          n += 1
+        end
+        used << name.downcase
+        [api, "#{api_unit}.#{name}"]
+      end
     end
 
     # What the models unit declares at unit level: types and functions.

@@ -32,7 +32,7 @@ class GeneratorTest < Minitest::Test
   def test_unit_prefix_names_the_units_and_version_constant
     models, api, = generate(fixture_spec("mini30.yaml"), unit_prefix: "Acme.Shop")
     assert_has models, "unit Acme.Shop.Models;"
-    assert_has api, "unit Acme.Shop.Api;"
+    assert_has api, "unit Acme.Shop.Api.Pets;"
     assert_has models, "AcmeShopApiVersion = '1.2.3';"
     assert_has api, "TAcmeShopPetsApi = class"
   end
@@ -92,7 +92,7 @@ class GeneratorTest < Minitest::Test
         out: out, err: err
       )
       assert_equal 0, status, err.string
-      assert_equal %w[Demo.Api.pas Demo.Models.pas], Dir.children(File.join(dir, "gen")).sort
+      assert_equal %w[Demo.Api.ErpSandbox.pas Demo.Api.Pets.pas Demo.Models.pas], Dir.children(File.join(dir, "gen")).sort
       assert_match(/skipped PUT \/pets\/\{pet_id\}\/photo/, err.string)
     end
   end

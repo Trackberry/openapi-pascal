@@ -10,8 +10,9 @@ class ApiTest < Minitest::Test
   end
 
   def test_unit_uses_runtime_units_and_models
-    assert_has @api, "unit Demo.Api;"
-    uses = @api[/^uses\n(.*?);/m, 1].strip
+    assert_has @api, "unit Demo.Api.Pets;"
+    assert_has @api, "unit Demo.Api.ErpSandbox;"
+    uses = @api[/^unit Demo\.Api\.Pets;.*?^uses\n(.*?);/m, 1].strip
     assert_equal "{$IFDEF FPC}\n  SysUtils,\n{$ELSE}\n  System.SysUtils,\n{$ENDIF}\n  " \
                  "OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, Demo.Models", uses
   end
@@ -133,8 +134,10 @@ class ApiTest < Minitest::Test
     assert_has @api, "function ResetSandbox: string;"
   end
 
-  def test_multipart_operations_are_skipped_and_listed_at_the_top
-    top = @api.lines.first(8).join
+  def test_multipart_operations_are_skipped_and_listed_in_the_unit_of_their_tag
+    # the header comment of the unit of the operation's tag, just above its unit line
+    top = @api[/(?:^\/\/.*\n)+\{\$IFDEF FPC\}.*\nunit Demo\.Api\.Pets;/]
+    refute_nil top
     assert_has top, "PUT /pets/{pet_id}/photo (upload_photo): request body multipart/form-data is not supported"
     refute_has class_decl_plain(@api, "TDemoPetsApi"), "UploadPhoto"
     assert_equal ["upload_photo"], @gen.skipped_operations.map(&:id)
@@ -258,6 +261,23 @@ class ApiTest < Minitest::Test
     assert_has impl, "LBody := PetListToJson(Body);"
     assert_has impl, "Result := PetListFromJson(LJson);"
     assert_has api, "  System.Generics.Collections,"
+  end
+
+  def test_one_unit_per_tag_untagged_operations_in_default_and_only_the_units_needed
+    ok = { "204" => { "description" => "none" } }
+    spec = doc_with({ "Pet" => { "type" => "object", "properties" => { "a" => { "type" => "string" } } } },
+                    paths: { "/a" => { "get" => { "operationId" => "get_a", "tags" => ["pets"], "responses" => ok } },
+                             "/b" => { "get" => { "operationId" => "get_b", "tags" => ["Pets"], "responses" => ok } },
+                             "/c" => { "get" => { "operationId" => "get_c", "responses" => ok } },
+                             "/d" => { "get" => { "operationId" => "get_d", "tags" => ["Zoo"], "responses" => {
+                               "200" => { "description" => "ok", "content" => { "application/json" => { "schema" => {
+                                 "$ref" => "#/components/schemas/Pet" } } } } } } } })
+    files = OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Demo").generate
+    assert_equal %w[Demo.Api.Default.pas Demo.Api.Pets.pas Demo.Api.Pets2.pas Demo.Api.Zoo.pas Demo.Models.pas], files.keys.sort
+    assert_equal files.keys, OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Demo").generate.keys
+    refute_match(/Demo\.Models/, files["Demo.Api.Default.pas"])
+    assert_match(/Demo\.Models/, files["Demo.Api.Zoo.pas"])
+    assert_match(/^unit Demo\.Api\.Pets2;/, files["Demo.Api.Pets2.pas"])
   end
 
   def test_methods_carry_xmldoc_with_parameters

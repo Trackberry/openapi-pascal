@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
 module OpenApiPascal
-  # Produces <Prefix>.Api.pas.
+  # Produces one <Prefix>.Api.<Tag>.pas: the API class of one tag with the parameter classes of its operations.
   class ApiEmitter
     attr_reader :unit_name, :models_unit, :header, :apis, :skipped
 
