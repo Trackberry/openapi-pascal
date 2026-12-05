@@ -10,3 +10,7 @@ Work in progress. The design is in [CONTRACT.md](CONTRACT.md).
 - OpenAPI 3.1 null unions, `oneOf` with discriminators, `allOf` and unknown members are handled.
 
 MIT licensed.
+
+## Runtime
+
+The Pascal units in `runtime/` compile unchanged with Free Pascal 3.2+ and Delphi 2009+. `scripts/test.sh` builds and runs the self-contained test suite with Free Pascal; set `OPENAPI_PASCAL_HTTP_URL` to also run an HTTP smoke test against a URL of your choice.

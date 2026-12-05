@@ -28,7 +28,7 @@ type
     function AsBoolean: Boolean;
     function AsInt64: Int64;                // jkNumber holding an integer
     function AsDouble: Double;              // invariant '.' decimal separator always
-    property NumberText: string;            // the number as written, for exact round-trips
+    function NumberText: string;            // the number as written, for exact round-trips (a function; call it without parentheses)
     function IsNull: Boolean;
     // arrays
     function Count: Integer;                // array items or object members
@@ -145,7 +145,7 @@ type
     procedure AddInt64(const Name: string; Value: Int64);
     procedure AddBoolean(const Name: string; Value: Boolean);   // 'true'/'false'
     procedure AddArray(const Name: string; Values: TStrings);   // form, explode=true: name=a&name=b
-    function ToString: string; override;                         // '' or '?a=1&b=2'
+    function ToString: string; override;                         // '' or '?a=1&b=2' (AnsiString on FPC, see below)
   end;
 
 function EncodePathSegment(const S: string): string;
@@ -161,3 +161,11 @@ Two units per API, names from the `--unit-prefix` option (e.g. `Trackberry`):
 - `<Prefix>.Api.pas`: one class per tag, `T<Prefix><Tag>Api`, holding a reference to a `TApiClientBase`; one method per operation, named from `operationId` in PascalCase. Required parameters are positional; optional query parameters come in a generated `T<OperationId>Params` class (nil = none). The request body is the model instance (caller keeps ownership). The result is the model instance (caller frees it), or `TJsonNode` when the response schema is not a named/flattenable object, or nothing for 204. A file download returns `TBytes`.
 
 Every generated identifier that collides with a Pascal reserved word or a `TObject` member gets a trailing underscore (`Type_`, `End_`, `ClassName_`); the JSON name is kept in a string constant.
+
+## Runtime as built (deviations and additions)
+
+- `OpenApi.Types` (new, listed in the generated-code section above) holds `TInt64Array`, `TDoubleArray`, `TBooleanArray`, `ParseIso8601`/`TryParseIso8601`/`FormatIso8601`, `InvariantFormatSettings`, `FormatDoubleInvariant`, `TryStrToDoubleInvariant`, `StrToDoubleInvariant` and `UtcNow`. `OpenApi.Json` uses it. ISO 8601: no zone means UTC, date-only is midnight UTC, digits beyond milliseconds are truncated, `FormatIso8601` writes `.fff` only when the milliseconds are non-zero. Dates before 1899-12-30 with a time of day hit the usual TDateTime negative-value quirk; date-only values are fine.
+- `TQueryBuilder.ToString` returns `AnsiString` under FPC 3.2.2 (that is the signature of `TObject.ToString` there, so `string` does not override); it is pure ASCII, assign it to a `string` freely.
+- JSON: `Items(I)` also works on objects (value at position I). Duplicate member names: the last value wins and keeps the first position. A lone or mismatched surrogate in a `\u` escape is a parse error. `StringToUtf8Bytes` writes U+FFFD for a lone surrogate; `Utf8BytesToString` skips a leading BOM and turns invalid sequences (overlong forms, encoded surrogates, truncation) into U+FFFD. Parse errors read `JSON parse error at position N (line L, column C): ...`; nesting deeper than 512 is `maximum nesting depth of 512 exceeded`. Output escapes only `"`, `\` and control characters (as `\u00XX`); everything else, including non-BMP characters, is written as is. `NewDouble` writes the shortest text that reads back exactly and rejects NaN/Infinity with `EJsonError`.
+- Http: `THttpHeaders` also has `Clear` and `Assign(Source)`; `EHttpTransportError.CreateTransport(Msg, IsTimeout)` is the constructor to use. `AsciiLowerCase` is exported. Transports do not follow redirects (a 3xx comes back as a response and `TApiClientBase` raises `EApiError` for it). `TWinHttpTransport` joins repeated request header names with `, `.
+- Client: `UtcNow: TDateTime; virtual` is a protected hook next to `Sleep`/`Random` so Retry-After dates can be tested; `ParseRetryAfterMs(Value, Now)` and `EApiError.CreateApi(...)` are public. `PrepareRequest` runs once per `Send`, after the default headers and the `Extra` headers (an `Extra` name replaces the default of that name), and before `CanRetryRequest`, so a hook that adds `Idempotency-Key` makes a POST retryable and the same key is sent on every attempt. `RetryAfterMs` on `EApiError` is filled whenever the response has a parseable `Retry-After`. A `Retry-After` equal to `MaxRetryDelayMs` is honoured; only a larger one stops the retries. Non-retryable failures (and exhausted retries) raise `EApiError` for any status outside 200-299. The retry delay is `Retry-After` when present, else full jitter.
