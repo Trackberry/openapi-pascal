@@ -153,6 +153,49 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # Method parameters named like unit qualifiers (openapi, SysUtils, Classes, Contnrs) or the
+  # unit's helper routines must not shadow what the method bodies call.
+  def test_parameters_named_like_qualifiers_and_helpers_compile
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("shadow31.json"), unit_prefix: "Sh").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, Sh.Models, Sh.Api;
+        type
+          TStub = class(OpenApi.Http.THttpTransport)
+          public
+            Url: string;
+            procedure Execute(Request: OpenApi.Http.THttpRequest; Response: OpenApi.Http.THttpResponse); override;
+          end;
+        procedure TStub.Execute(Request: OpenApi.Http.THttpRequest; Response: OpenApi.Http.THttpResponse);
+        begin
+          Url := Request.Url;
+          Response.StatusCode := 200;
+          Response.Headers.Add('Content-Type', 'application/json');
+          Response.Body := OpenApi.Json.StringToUtf8Bytes('{"name":"n"}');
+        end;
+        var T: TStub; O: OpenApi.Client.TApiClientOptions; C: OpenApi.Client.TApiClientBase; A: TShThingsApi; R: TThing;
+          Tags: OpenApi.Types.TStringArray;
+        begin
+          T := TStub.Create;
+          O := OpenApi.Client.TApiClientOptions.Create;
+          O.BaseUrl := 'http://x';
+          C := OpenApi.Client.TApiClientBase.Create(O, T, False);
+          A := TShThingsApi.Create(C);
+          SetLength(Tags, 2); Tags[0] := 'a'; Tags[1] := 'b';
+          R := A.GetThing('c', 'o', 5, True, Tags, False, 1.5, 7, 'h');
+          if R.Name <> 'n' then Halt(2);
+          if Pos('openapi=o', T.Url) = 0 then begin Writeln(T.Url); Halt(3); end;
+          R.Free; A.Free; C.Free; O.Free; T.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   # A property write that raises must not leak the half built node. (The runtime's NewDouble(NaN)
   # cannot be used to provoke it: it crashes on FPC/arm64 instead of raising EJsonError.)
   def test_to_json_frees_the_result_when_a_property_write_raises

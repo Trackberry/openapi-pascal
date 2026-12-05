@@ -76,4 +76,15 @@ class QualifiedNamesTest < Minitest::Test
     assert_equal "Tag", scope.claim("Tag")
     assert_equal "IntToStr", scope.claim("IntToStr")
   end
+
+  def test_method_parameters_cannot_hide_unit_qualifiers_or_helpers
+    models, api, = generate(fixture_spec("shadow31.json"))
+    assert_has models, "TThing"
+    %w[Openapi_ SysUtils_ Classes_ Contnrs_ ApiJoinValues_ ApiBoolToText_ ApiDoubleToText_
+       IsKnownMember_ JsonToInt64Array_].each { |name| assert_has api, name }
+    scope = OpenApiPascal::Naming::Scope.new(taken: %w[Result], reserved: true)
+    assert_equal "OpenApi_", scope.claim("OpenApi")
+    assert_equal "Tag", scope.claim("Tag")
+    assert_equal "Result_", scope.claim("Result")
+  end
 end
