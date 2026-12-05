@@ -67,7 +67,7 @@ module OpenApiPascal
     end
 
     def skipped_lines
-      skipped.map { |op| "#{op.http} #{op.path} (#{op.id}): #{op.skip_reason}" }
+      skipped.map { |op| Pascal.comment_line("#{op.http} #{op.path} (#{op.id}): #{op.skip_reason}") }
     end
 
     # ---- parameter lists --------------------------------------------------

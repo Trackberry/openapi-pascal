@@ -121,6 +121,14 @@ module OpenApiPascal
       flat
     end
 
+    # Text for a // comment line (the generated-by header, the list of unmapped operations): one
+    # line of ASCII, with no line break, braces or control characters whatever the spec says.
+    def comment_line(text)
+      flat = text.to_s.gsub(/[^\x00-\x7f]/) { |c| TRANSLITERATIONS.fetch(c, c) }
+      flat = flat.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
+      flat.tr("{}", "()").gsub(/[[:cntrl:]\s]+/, " ").strip
+    end
+
     # The first sentence of a doc_text. A full stop after an abbreviation (e.g., i.e., etc., vs.)
     # does not end it; neither does one inside a number (3.5 has no space after the point).
     def first_sentence(text)

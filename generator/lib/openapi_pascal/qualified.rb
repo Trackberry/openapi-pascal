@@ -31,6 +31,8 @@ module OpenApiPascal
     # say, and the generator rewrites it to the namespace asked for (see Generator).
     DEFAULT_NAMESPACE = "OpenApi"
 
+    # Process-wide state, set by Generator#generate for the length of one run and reset after it:
+    # a generator is not safe to run on two threads at once with different namespaces.
     @namespace = DEFAULT_NAMESPACE
 
     class << self

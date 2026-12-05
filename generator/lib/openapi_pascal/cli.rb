@@ -52,6 +52,11 @@ module OpenApiPascal
         o.on("-h", "--help") { out.puts o; return 0 }
       end
       parser.parse!(argv)
+      unless argv.empty?
+        err.puts "openapi-pascal runtime: unexpected argument #{argv.first.inspect}"
+        err.puts parser
+        return 2
+      end
       unless options[:output]
         err.puts "missing: --output"
         err.puts parser

@@ -6,6 +6,15 @@ module OpenApiPascal
   # Identifier rules: PascalCase conversion, reserved words, TObject members and
   # case-insensitive collision handling (Pascal is case-insensitive).
   module Naming
+    # The words Pascal reserves outright (Delphi and FPC reject them as a unit name segment too).
+    KEYWORDS = %w[
+      and array as asm begin case class const constructor destructor dispinterface div do downto
+      else end except exports file finalization finally for function goto if implementation in
+      inherited initialization inline interface is label library mod nil not object of or out
+      packed procedure program property raise record repeat resourcestring set shl shr string
+      then threadvar to try type unit until uses var while with xor
+    ].to_set.freeze
+
     RESERVED_WORDS = %w[
       and array as asm begin case class const constructor destructor dispinterface div do downto
       else end except exports file finalization finally for function goto if implementation in
@@ -30,6 +39,10 @@ module OpenApiPascal
     ].map(&:downcase).to_set.freeze
 
     module_function
+
+    def keyword?(name)
+      KEYWORDS.include?(name.downcase)
+    end
 
     def reserved_word?(name)
       RESERVED_WORDS.include?(name.downcase)

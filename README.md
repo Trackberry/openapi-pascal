@@ -26,6 +26,10 @@ generator/exe/openapi-pascal --input openapi.json --output src/generated --unit-
 | `--runtime-namespace NAME` | Unit name prefix of the runtime the generated code uses (default `OpenApi`, giving `OpenApi.Json`, ...). Use it with the `runtime` subcommand below. |
 | `--header-comment TEXT` | Extra comment lines under the "generated, do not edit" header. |
 
+#### Generated layout
+
+The API is split per tag: `<Prefix>.Models.pas` plus one `<Prefix>.Api.<Tag>.pas` per tag (for example `Trackberry.Api.Shipments`). There is no `<Prefix>.Api.pas` any more, so change `uses Trackberry.Api` to the tag units you use. Operations without a tag are in `<Prefix>.Api.Default`; a tag that is a Pascal reserved word gets an underscore (`<Prefix>.Api.Label_`).
+
 #### Runtime under your own namespace
 
 The runtime units are called `OpenApi.Json`, `OpenApi.Types`, `OpenApi.Http`, ... Two generated SDKs, or another library with `OpenApi.*` units, would clash in one Delphi project. `openapi-pascal runtime` copies the runtime under a namespace of your choice, renaming the files, the `unit` lines and every reference between the units, and `--runtime-namespace` generates code against that copy:
@@ -43,7 +47,7 @@ What you get, in short:
 
 - **Models**: one class per schema with a property, a `Has<Prop>` flag and, for nullable properties (`type: [X, "null"]`, `nullable: true`, `oneOf: [{$ref}, {type: null}]`), a `<Prop>IsNull` flag. `FromJson`/`ToJson` round-trip, unknown members are kept in `AdditionalProperties`. Inline objects become `<Parent><Prop>` classes, `allOf` is flattened. String enums become enumerated types with an unknown member first (`TShipmentStatus = (ssUnknown, ssInTransit, ...)`, members prefixed with the type's initials) next to a `<Prop>Text` string that keeps unlisted values round-tripping, plus `ShipmentStatusToText`/`ShipmentStatusFromText`. `date-time` is a `TDateTime` (UTC) and `date` a `TDate`, each with `<Prop>Text` and a read-only `<Prop>IsValid` (an invalid string keeps its text, the value is 0, and `ToJson` writes the text back). Arrays of objects are `TObjectList<TFoo>` and arrays of scalars `TArray<string>`/`TArray<Int64>`/... Everything is documented with XMLDoc. A parent owns the objects assigned to its properties.
 - **Unions**: `oneOf`/`anyOf` of `$ref`s with a discriminator (an explicit `propertyName`/`mapping`, or a property that is a `const` or one-value enum in every member) become a base class plus one subclass per member; the base `FromJson` dispatches and keeps an unknown value as a plain base object. Any other union is a raw `TJsonNode`.
-- **API**: one unit and one class per first tag (`Trackberry.Api.Shipments` holds `TTrackberryShipmentsApi` and the parameter classes of its operations; operations without a tag go to `<Prefix>.Api.Default`), a method per operation named from `operationId`. one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
+- **API**: one unit and one class per first tag (`Trackberry.Api.Shipments` holds `TTrackberryShipmentsApi` and the parameter classes of its operations; operations without a tag go to `<Prefix>.Api.Default`), one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
 - **Skipped**: operations with a request body that is not JSON (`multipart/form-data`) get no method and are listed in a comment at the top of the API unit.
 - Pascal is case-insensitive, so identifiers are made unique ignoring case (`Id`, `ID` become `Id`, `Id2`); reserved words and `TObject` members get a trailing underscore (`Type_`, `ClassName_`); names starting with a digit get an `N` prefix.
 
@@ -72,7 +76,7 @@ The Pascal units in `runtime/` compile unchanged with Free Pascal 3.2.2 and Delp
 
 ### Transports
 
-`DefaultTransport` picks WinHTTP on Windows (no OpenSSL), `TFpHttpTransport` on Free Pascal elsewhere and `OpenApi.Http.NetHttp` (`TNetHttpTransport`, on `System.Net.HttpClient`) on Delphi for macOS, iOS, Android and Linux, so FireMonkey apps work out of the box. `TNetHttpTransport` is Delphi only and can also be created on Windows: add `OpenApi.Http.NetHttp` to the `uses` clause. Its connect and response timeouts need Delphi 10.2 Tokyo; on Seattle and Berlin the platform default applies. It is not compiled by this repository's CI (Free Pascal only).
+`DefaultTransport` picks WinHTTP on Windows (no OpenSSL), `TFpHttpTransport` on Free Pascal elsewhere and `OpenApi.Http.NetHttp` (`TNetHttpTransport`, on `System.Net.HttpClient`) on Delphi for macOS, iOS, Android and Linux, so FireMonkey apps work out of the box. `TNetHttpTransport` is Delphi only and can also be created on Windows: add `OpenApi.Http.NetHttp` to the `uses` clause. Its connect and response timeouts need Delphi 10.1 Berlin; on Seattle the platform default applies. It is not compiled by this repository's CI (Free Pascal only).
 
 ### `TFpHttpTransport` on Windows
 
