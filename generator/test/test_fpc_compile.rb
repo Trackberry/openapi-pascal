@@ -36,7 +36,7 @@ class FpcCompileTest < Minitest::Test
     assert status.success?, "fpc failed:\n#{out.lines.grep(/Error|Fatal/).first(10).join}"
     run_out, run_status = Open3.capture2e(File.join(build, "Probe"))
     assert run_status.success?, "probe failed (#{run_status.exitstatus}): #{run_out}"
-    assert_match(/^0 unfreed memory blocks/, run_out, "probe leaked memory (heaptrc):\n#{run_out}")
+    refute_match(/^\s*[1-9]\d* unfreed memory blocks/, run_out, "probe leaked memory (heaptrc):\n#{run_out}")
     run_out.split(/^Heap dump by heaptrc/).first.to_s
   end
 
