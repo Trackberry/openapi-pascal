@@ -13,11 +13,16 @@ type
   TInt64Array = array of Int64;
   TDoubleArray = array of Double;
   TBooleanArray = array of Boolean;
+  { Arrays of strings in generated code. A dynamic array of UnicodeString, not a
+    TStringList: under Free Pascal TStringList stores AnsiString and loses every
+    character outside the ANSI code page. }
+  TStringArray = array of string;
 
 { Parses an ISO 8601 / RFC 3339 date or date-time into a TDateTime in UTC.
   Accepts 'YYYY-MM-DD' (midnight UTC), 'YYYY-MM-DDThh:mm[:ss[.fff...]]' followed
   by 'Z' or an offset ('+hh:mm', '+hhmm', '+hh'); no zone means UTC.
-  Digits beyond milliseconds are truncated. Raises EConvertError. }
+  Digits beyond milliseconds are truncated; a leap second (seconds = 60) is clamped
+  to :59.999. Raises EConvertError. }
 function ParseIso8601(const S: string): TDateTime;
 function TryParseIso8601(const S: string; out Value: TDateTime): Boolean;
 
@@ -301,10 +306,11 @@ end;
 function UtcNow: TDateTime;
 {$IFDEF MSWINDOWS}
 var
-  ST: TSystemTime;
+  ST: Windows.TSystemTime; // not SysUtils.TSystemTime (FPC has its own)
 begin
-  GetSystemTime(ST);
-  Result := SystemTimeToDateTime(ST);
+  Windows.GetSystemTime(ST);
+  Result := EncodeDate(ST.wYear, ST.wMonth, ST.wDay) +
+    EncodeTime(ST.wHour, ST.wMinute, ST.wSecond, ST.wMilliseconds);
 end;
 {$ELSE}
 {$IFDEF FPC}
@@ -399,6 +405,13 @@ begin
       Ms := Frac;
     end;
   end;
+  if Sec = 60 then
+  begin
+    // leap second (RFC 3339): TDateTime cannot hold it, clamp to the last millisecond
+    // of the minute
+    Sec := 59;
+    Ms := 999;
+  end;
   if not TryEncodeTime(H, Mi, Sec, Ms, TimePart) then Exit;
 
   if P <= L then
@@ -411,8 +424,11 @@ begin
       Inc(P);
       if not ReadDigits(2, OffH) then Exit;
       if (P <= L) and (S[P] = ':') then
+      begin
         Inc(P);
-      if P <= L then
+        if not ReadDigits(2, OffM) then Exit; // '+01:' is not an offset
+      end
+      else if P <= L then
         if not ReadDigits(2, OffM) then Exit;
       if (OffH > 23) or (OffM > 59) then Exit;
     end

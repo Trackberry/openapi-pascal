@@ -64,6 +64,9 @@ begin
   Check(ParseBad('2024-03-05T10:20:30X'), 'bad zone');
   Check(ParseBad('2024-03-05T10:20:30Zjunk'), 'trailing junk');
   Check(ParseBad('2024-03-05T10:20:30+2'), 'one digit offset');
+  Check(ParseBad('2024-03-05T10:20:30+01:'), 'offset with a colon and nothing after it');
+  Check(ParseBad('2024-03-05T10:20:30+01:5'), 'offset with a one digit minute');
+  Check(ParseBad('2024-03-05T10:20:61Z'), 'second 61');
   Check(ParseBad('2024-03-05T'), 'missing time');
   Check(ParseBad('2024/03/05'), 'wrong separators');
   Check(ParseBad('10:20:30'), 'time only');
@@ -73,6 +76,25 @@ begin
   except
     on EConvertError do Check(True, 'ParseIso8601 raises EConvertError');
   end;
+end;
+
+procedure TestOffsetsAndLeapSecond;
+begin
+  CheckParse('2024-03-05T10:20:30+01:30', Utc(2024, 3, 5, 8, 50, 30, 0));
+  CheckParse('2024-03-05T10:20:30-0130', Utc(2024, 3, 5, 11, 50, 30, 0));
+  CheckParse('2024-03-05T10:20:30+01', Utc(2024, 3, 5, 9, 20, 30, 0));
+  // leap second: clamped to the last millisecond of the minute
+  CheckParse('2016-12-31T23:59:60Z', Utc(2016, 12, 31, 23, 59, 59, 999));
+  CheckParse('2016-12-31T23:59:60.5Z', Utc(2016, 12, 31, 23, 59, 59, 999));
+  CheckParse('2016-12-31T23:59:60+00:00', Utc(2016, 12, 31, 23, 59, 59, 999));
+end;
+
+procedure TestUtcNow;
+var
+  D: Double;
+begin
+  D := Abs(UtcNow - Now);
+  Check(D < 1.0, 'UtcNow is within a day of the local clock');
 end;
 
 procedure TestFormatIso8601;
@@ -187,6 +209,8 @@ procedure RunTypesTests;
 begin
   RunTest('iso8601 parse', TestParseIso8601);
   RunTest('iso8601 errors', TestParseIso8601Errors);
+  RunTest('iso8601 offsets and leap second', TestOffsetsAndLeapSecond);
+  RunTest('utc now', TestUtcNow);
   RunTest('iso8601 format', TestFormatIso8601);
   RunTest('invariant floats', TestInvariantFloats);
   RunTest('array types', TestArrayTypes);
