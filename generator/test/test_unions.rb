@@ -114,3 +114,83 @@ class UnionsTest < Minitest::Test
     assert_has method_impl(@models, "class function TNode.FromJson"), "ANode.Find('2fa')"
   end
 end
+
+class DiscriminatorsTest < Minitest::Test
+  include TestHelper
+
+  def setup
+    @models, @api, @gen = generate(fixture_spec("discriminators31.json"))
+  end
+
+  def test_every_mapping_value_of_a_subclass_dispatches_to_it
+    car = method_impl(@models, "class function TVehicle.FromJson")
+    assert_has car, "if V.AsString = 'car' then"
+    assert_has car, "if V.AsString = 'auto' then"
+    assert_equal 2, car.scan("Result := TCar.FromJson(ANode);").size
+    animal = method_impl(@models, "class function TAnimal.FromJson")
+    assert_equal 2, animal.scan("Result := TDog.FromJson(ANode);").size
+    assert_has animal, "if V.AsString = 'Bird' then"
+  end
+
+  def test_allof_base_is_a_dispatching_class_with_its_own_properties
+    decl = class_decl(@models, "TAnimal")
+    assert_has decl, "function ToJson: OpenApi.Json.TJsonNode; virtual;"
+    assert_has decl, "property Name: string read"
+    assert_has decl, "FAdditionalProperties"
+    from = method_impl(@models, "class function TAnimal.FromJson")
+    assert_has from, "Result := TAnimal.Create;"
+    assert_has from, "Result.Name := V.AsString;"
+  end
+
+  def test_allof_subclasses_inherit_and_declare_only_their_own_properties
+    assert_has @models, "  TDog = class(TAnimal)"
+    dog = class_decl(@models, "TDog")
+    assert_has dog, "property Bark: Boolean"
+    refute_has dog, "property Name"
+    refute_has dog, "property Kind"
+    refute_has dog, "FAdditionalProperties"
+    cat = class_decl(@models, "TCat")
+    refute_has cat, "property Name", "a property the base declares is not redeclared"
+    from = method_impl(@models, "class function TDog.FromJson")
+    assert_has from, "Result.Kind := V.AsString;"
+    assert_has from, "Result.Bark := V.AsBoolean;"
+    to = method_impl(@models, "function TDog.ToJson")
+    assert_operator to.index("'kind'"), :<, to.index("'bark'")
+  end
+
+  def test_subclass_treats_base_properties_as_known_members
+    members = @models[/AnimalMembers: array.*?\);/m]
+    assert_has members, "'kind'"
+    dog_members = @models[/DogMembers: array.*?\);/m]
+    assert_has dog_members, "'kind'"
+    assert_has dog_members, "'bark'"
+  end
+
+  def test_base_is_declared_before_subclasses
+    assert_operator @models.index("  TAnimal = class(TObject)"), :<, @models.index("  TDog = class(TAnimal)")
+  end
+
+  def test_allof_base_with_closed_additional_properties_still_compiles_the_subclass
+    spec = doc_with(
+      "Base" => { "type" => "object", "additionalProperties" => false, "properties" => { "k" => { "type" => "string" } },
+                  "discriminator" => { "propertyName" => "k" } },
+      "Kid" => { "allOf" => [{ "$ref" => "#/components/schemas/Base" },
+                             { "type" => "object", "properties" => { "x" => { "type" => "integer" } } }] }
+    )
+    models, = generate(spec)
+    assert_has models, "  TKid = class(TBase)"
+    assert_has class_decl(models, "TBase"), "property AdditionalProperties"
+    assert_has method_impl(models, "class function TBase.FromJson"), "if V.AsString = 'Kid' then"
+  end
+
+  def test_schema_that_only_wraps_the_base_is_not_a_subclass
+    spec = doc_with(
+      "Base" => { "type" => "object", "properties" => { "k" => { "type" => "string" } },
+                  "discriminator" => { "propertyName" => "k" } },
+      "Alias" => { "allOf" => [{ "$ref" => "#/components/schemas/Base" }] }
+    )
+    models, = generate(spec)
+    refute_has models, "TAlias"
+    refute_has method_impl(models, "class function TBase.FromJson"), "Alias"
+  end
+end

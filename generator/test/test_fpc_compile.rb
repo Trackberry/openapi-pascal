@@ -190,6 +190,56 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # Several mapping values per subclass, and allOf inheritance from a base with a discriminator.
+  def test_discriminator_mappings_with_several_values_and_allof_inheritance
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("discriminators31.json"), unit_prefix: "Dis").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Dis.Models, Dis.Api;
+        var Z: TZoo; N, Back: TJsonNode; A: TAnimal;
+        begin
+          N := TJsonNode.Parse('{"animals":[' +
+            '{"kind":"puppy","name":"Rex","tags":["a","b"],"bark":true,"owner":{"name":"Al"}},' +
+            '{"kind":"cat","name":"Tom","lives":9},' +
+            '{"kind":"Bird","wingspan":1.5},' +
+            '{"kind":"dog","name":"Ace","bark":false},' +
+            '{"kind":"weird","name":"x","extra":1}],' +
+            '"star":{"kind":"cat","lives":3},' +
+            '"rides":[{"type":"auto","wheels":4},{"type":"car","wheels":3},{"type":"bike","gears":21}]}');
+          Z := TZoo.FromJson(N);
+          if not (Z.Animals[0] is TDog) then Halt(2);
+          if not (Z.Animals[1] is TCat) then Halt(3);
+          if not (Z.Animals[2] is TBird) then Halt(4);
+          if not (Z.Animals[3] is TDog) then Halt(5);
+          if Z.Animals[4].ClassType <> TAnimal then Halt(6);
+          if Z.Animals[0].Name <> 'Rex' then Halt(7);
+          if Z.Animals[0].Tags.Count <> 2 then Halt(8);
+          if TDog(Z.Animals[0]).Owner.Name <> 'Al' then Halt(9);
+          if TCat(Z.Animals[1]).Lives <> 9 then Halt(10);
+          if TCat(Z.Animals[1]).Name <> 'Tom' then Halt(11);
+          if Z.Animals[4].AdditionalProperties.Count <> 1 then Halt(12);
+          if not (Z.Star is TCat) then Halt(13);
+          if not (Z.Rides[0] is TCar) then Halt(14);
+          if not (Z.Rides[1] is TCar) then Halt(15);
+          if not (Z.Rides[2] is TBike) then Halt(16);
+          Back := Z.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(17); end;
+          Back.Free; Z.Free; N.Free;
+          A := TCat.Create;
+          A.Kind := 'cat'; A.Name := 'Mia'; TCat(A).Lives := 1;
+          Back := A.ToJson;
+          if Back.ToJson <> '{"kind":"cat","name":"Mia","lives":1}' then begin Writeln(Back.ToJson); Halt(18); end;
+          Back.Free; A.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   def test_mini_fixture_compiles
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")

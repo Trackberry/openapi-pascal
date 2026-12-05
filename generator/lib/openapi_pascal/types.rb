@@ -70,10 +70,23 @@ module OpenApiPascal
   # One generated class (a schema, an inline object, or the base of a union).
   ClassDef = Struct.new(
     :name, :base, :schema, :kind, :parent, :props, :keep_additional, :union, :doc, :known_const,
+    :filled, :scope,
     keyword_init: true
   ) do
+    # A class made only of subclasses (oneOf/anyOf with a discriminator): no properties of its own.
     def union_base?
       kind == :union
+    end
+
+    # A class whose FromJson hands objects to subclasses by discriminator value: a union base, or
+    # an allOf base (properties of its own plus a discriminator).
+    def dispatching?
+      !union.nil?
+    end
+
+    # Properties of every ancestor (base first), then the class's own.
+    def all_props
+      (parent ? parent.all_props : []) + props
     end
 
     def subclass?
@@ -82,16 +95,21 @@ module OpenApiPascal
 
     # The class that declares FAdditionalProperties.
     def declares_additional?
-      parent.nil? && (union_base? || keep_additional)
+      parent.nil? && (dispatching? || keep_additional)
     end
 
     def keeps_additional?
-      union_base? || keep_additional || !parent.nil?
+      dispatching? || keep_additional || !parent.nil?
     end
   end
 
   ListDef = Struct.new(:name, :item)
 
-  # A discriminated union: +members+ is [[discriminator value, ClassDef], ...].
-  UnionInfo = Struct.new(:prop, :member_names, :values, :key, :members, keyword_init: true)
+  # A discriminator: +pairs+ is [[value, schema name], ...] (a schema may have several values) and
+  # +members+ the same with the ClassDef: [[value, ClassDef], ...].
+  UnionInfo = Struct.new(:prop, :member_names, :pairs, :key, :members, keyword_init: true) do
+    def values
+      pairs.map(&:first)
+    end
+  end
 end

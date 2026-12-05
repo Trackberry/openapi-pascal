@@ -31,9 +31,9 @@ end;
 <% end -%>
 
 class function <%= c.name %>.FromJson(ANode: <%= Q::NODE %>): <%= c.name %>;
-<% if c.union_base? || c.props.any? || c.keeps_additional? -%>
+<% if c.dispatching? || c.all_props.any? || c.keeps_additional? -%>
 var
-<% if c.union_base? || c.props.any? -%>
+<% if c.dispatching? || c.all_props.any? -%>
   V: <%= Q::NODE %>;
 <% end -%>
 <% if c.keeps_additional? -%>
@@ -44,7 +44,7 @@ begin
   Result := nil;
   if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:object) %>) then
     Exit;
-<% if c.union_base? -%>
+<% if c.dispatching? -%>
   V := ANode.Find(<%= Pascal.string_expr(c.union.prop) %>);
   if (V <> nil) and (V.Kind = <%= Q.kind(:string) %>) then
   begin
@@ -59,7 +59,7 @@ begin
 <% end -%>
   Result := <%= c.name %>.Create;
   try
-<% c.props.each do |p| -%>
+<% c.all_props.each do |p| -%>
 <%= text(indent(read_lines(p), 4)) %>
 <% end -%>
 <% if c.keeps_additional? -%>
@@ -85,9 +85,9 @@ var
 <% end -%>
 begin
   Result := <%= Q::NODE %>.NewObject;
-<% if c.props.any? || c.keeps_additional? -%>
+<% if c.all_props.any? || c.keeps_additional? -%>
   try
-<% c.props.each do |p| -%>
+<% c.all_props.each do |p| -%>
 <%= text(indent(write_lines(p), 4)) %>
 <% end -%>
 <% if c.keeps_additional? -%>

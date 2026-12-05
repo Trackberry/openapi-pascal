@@ -55,6 +55,7 @@ module OpenApiPascal
         @component_classes[name] = base if base
         note("#{name}: oneOf/anyOf without a usable discriminator, kept as TJsonNode") unless base
       end
+      wire_inheritance
       schemas.each_key { |name| component_type(name) }
       complete
     end
@@ -285,9 +286,15 @@ module OpenApiPascal
     end
 
     def fill(klass)
+      return if klass.filled
+
+      klass.filled = true
+      fill(klass.parent) if klass.parent
       return if klass.union_base?
 
       props, req = collect_props(klass.schema)
+      inherited = klass.parent ? klass.parent.all_props.map(&:json) : []
+      props = props.reject { |json, _| inherited.include?(json) }
       klass.keep_additional = !additional_false?(klass.schema)
       klass.props = props.map do |json, schema|
         type = type_for(schema, "#{klass.base}#{Naming.pascal(json)}")
@@ -305,8 +312,15 @@ module OpenApiPascal
 
     # Pascal member names, assigned once parents are known.
     def finalize_names(klass)
-      scope = Naming::Scope.new(members: true, type_prefix: @class_prefix)
-      (@classes.map(&:name) + @lists.values.map(&:name)).each { |n| scope.reserve(n) }
+      return if klass.scope
+
+      finalize_names(klass.parent) if klass.parent
+      scope = klass.parent&.scope&.fork
+      unless scope
+        scope = Naming::Scope.new(members: true, type_prefix: @class_prefix)
+        (@classes.map(&:name) + @lists.values.map(&:name)).each { |n| scope.reserve(n) }
+      end
+      klass.scope = scope
       scope.reserve("#{klass.base}Members")
       klass.props.each { |p| p.name = scope.claim(Naming.pascal(p.json)) }
       %w[FAdditionalProperties GetAdditionalProperties].each { |n| scope.reserve(n) }
@@ -321,7 +335,7 @@ module OpenApiPascal
         p.null_setter = scope.claim("Set#{p.name}IsNull")
         p.null_name = scope.claim("#{p.name}IsNull")
       end
-      known = klass.props.map(&:json)
+      known = klass.all_props.map(&:json)
       klass.known_const = known.empty? || !klass.keeps_additional? ? nil : @globals.claim("#{klass.base}Members")
     end
 
@@ -340,24 +354,84 @@ module OpenApiPascal
 
       disc = s["discriminator"]
       prop = disc.is_a?(Hash) ? disc["propertyName"] : nil
-      value_for = {}
+      pairs = []
       if prop
         (disc["mapping"] || {}).each do |value, ref|
           name = @spec.ref_name(ref)
-          value_for[name] ||= value if names.include?(name)
+          pairs << [value, name] if names.include?(name)
         end
-        names.each { |n| value_for[n] ||= const_value(n, prop) || n }
+        names.each do |n|
+          pairs << [const_value(n, prop) || n, n] unless pairs.any? { |_, name| name == n }
+        end
       else
         prop = infer_discriminator(names)
         return nil unless prop
 
-        names.each { |n| value_for[n] = const_value(n, prop) }
+        names.each { |n| pairs << [const_value(n, prop), n] }
       end
-      values = names.map { |n| value_for[n] }
+      values = pairs.map(&:first)
       return nil unless values.uniq.size == values.size
 
-      key = [prop, names.sort.map { |n| [n, value_for[n]] }].inspect
-      UnionInfo.new(prop: prop, member_names: names, values: values, key: key)
+      key = [prop, pairs.sort_by(&:last).map(&:reverse)].inspect
+      UnionInfo.new(prop: prop, member_names: names, pairs: pairs, key: key)
+    end
+
+    # allOf inheritance: a schema with properties and a discriminator, and schemas that list it in
+    # their allOf. The base class dispatches on the discriminator; subclasses derive from it and
+    # declare only what the base does not.
+    def wire_inheritance
+      children = Hash.new { |h, k| h[k] = [] }
+      schemas.each do |name, raw|
+        next unless raw.is_a?(Hash) && raw["allOf"].is_a?(Array) && @component_classes[name]
+
+        raw["allOf"].each do |m|
+          next unless m.is_a?(Hash) && m["$ref"].to_s.start_with?("#/components/schemas/")
+
+          base = @spec.ref_name(m["$ref"])
+          children[base] << name unless base == name
+        end
+      end
+      schemas.each do |name, raw|
+        disc = raw.is_a?(Hash) ? raw["discriminator"] : nil
+        next unless disc.is_a?(Hash) && disc["propertyName"].is_a?(String)
+
+        base = @component_classes[name]
+        next if base.nil? || base.union_base? || base.dispatching?
+
+        kids = children[name].uniq.select { |n| inheritable?(base, @component_classes[n]) }
+        wire_children(base, disc, kids) unless kids.empty?
+      end
+    end
+
+    def inheritable?(base, kid)
+      return false if kid.nil? || kid.parent || kid.union_base? || kid.equal?(base)
+
+      ancestor = base
+      while ancestor
+        return false if ancestor.equal?(kid)
+
+        ancestor = ancestor.parent
+      end
+      true
+    end
+
+    def wire_children(base, disc, kids)
+      prop = disc["propertyName"]
+      pairs = []
+      (disc["mapping"] || {}).each do |value, ref|
+        name = @spec.ref_name(ref)
+        pairs << [value, name] if kids.include?(name)
+      end
+      kids.each { |n| pairs << [const_value(n, prop) || n, n] unless pairs.any? { |_, name| name == n } }
+      if pairs.map(&:first).uniq.size != pairs.size
+        note("#{base.base}: discriminator values are not unique, subclasses not generated")
+        return
+      end
+
+      info = UnionInfo.new(prop: prop, member_names: kids, pairs: pairs, key: "allof:#{base.base}")
+      info.members = pairs.map { |value, n| [value, @component_classes[n]] }
+      base.union = info
+      kids.each { |n| @component_classes[n].parent = base }
     end
 
     def const_value(schema_name, prop)
@@ -391,7 +465,7 @@ module OpenApiPascal
       base = base_name ? Naming.pascal(base_name) : info.member_names.map { |n| Naming.pascal(n) }.join("Or")
       klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{base}"), base: base, schema: s, kind: :union,
                            props: [], union: info, doc: Pascal.comment_text(s["description"]))
-      info.members = info.values.zip(members)
+      info.members = info.pairs.map { |value, n| [value, @component_classes[n]] }
       members.each { |c| c.parent = klass }
       @classes << klass
       @unions[info.key] = klass

@@ -66,7 +66,7 @@ module OpenApiPascal
     end
 
     def known_array_lines(c)
-      names = c.props.map { |p| Pascal.string_expr(p.json) }
+      names = c.all_props.map { |p| Pascal.string_expr(p.json) }
       body = Pascal.wrap_items(names, indent: 4)
       ["  #{c.known_const}: array[0..#{names.size - 1}] of string = ("] + body[0..-2] + ["#{body.last});"]
     end

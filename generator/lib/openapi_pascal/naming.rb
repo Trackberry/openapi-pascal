@@ -64,6 +64,13 @@ module OpenApiPascal
         @used = Set.new(taken.map(&:downcase))
       end
 
+      # A copy that starts with the same names (a subclass scope).
+      def fork
+        copy = dup
+        copy.instance_variable_set(:@used, @used.dup)
+        copy
+      end
+
       def taken?(name)
         @used.include?(name.downcase)
       end

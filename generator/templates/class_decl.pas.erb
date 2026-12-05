@@ -30,7 +30,7 @@
     destructor Destroy; override;
 <% end -%>
     class function FromJson(ANode: <%= Q::NODE %>): <%= c.name %><%= c.parent ? "; reintroduce" : "" %>;
-    function ToJson: <%= Q::NODE %><%= c.union_base? ? "; virtual" : (c.parent ? "; override" : "") %>;
+    function ToJson: <%= Q::NODE %><%= c.parent ? "; override" : (c.dispatching? ? "; virtual" : "") %>;
 <% c.props.each do |p| -%>
 <% if p.doc -%>
     // <%= p.doc %>
