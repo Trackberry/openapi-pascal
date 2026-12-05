@@ -444,6 +444,145 @@ begin
   CheckEqualStr(Src, RoundTrip('{"k\u00e9":"\u20ac\ud83d\ude00"}'), 'escaped input is written as characters');
 end;
 
+procedure NewDoubleInf;
+begin
+  TJsonNode.NewDouble(1.0 / 0.0);
+end;
+
+procedure TestNonAnsiMemberNames;
+const
+  Doc = '{"na' + #$00EF + 've' + #$4E2D + '":1,"' + #$D83D#$DE00 + '":2,"' + #$20AC + '":"' + #$D83D#$DE00 + '"}';
+var
+  N, C: TJsonNode;
+begin
+  N := TJsonNode.Parse(Doc);
+  try
+    CheckEqualStr('na' + #$00EF + 've' + #$4E2D, N.Names(0), 'CJK member name kept');
+    CheckEqualStr(#$D83D#$DE00, N.Names(1), 'emoji member name kept');
+    CheckEqualStr(Doc, N.ToJson, 'round trip');
+    Check(N.Has(#$D83D#$DE00), 'lookup by emoji name');
+    Check(N.Find(#$20AC) <> nil, 'lookup by euro name');
+    C := N.Clone;
+    try
+      CheckEqualStr(Doc, C.ToJson, 'clone round trip');
+    finally
+      C.Free;
+    end;
+    N.Put(#$4E2D#$6587, TJsonNode.NewInt64(3));
+    N.Put(#$4E2D#$6590, TJsonNode.NewInt64(4));
+    CheckEqualInt(5, N.Count, 'distinct CJK names do not collide');
+  finally
+    N.Free;
+  end;
+end;
+
+procedure TestManyMembers;
+var
+  N: TJsonNode;
+  I: Integer;
+begin
+  N := TJsonNode.NewObject;
+  try
+    for I := 0 to 99 do
+      N.Put('k' + IntToStr(I), TJsonNode.NewInt64(I));
+    CheckEqualInt(100, N.Count, 'count');
+    CheckEqualStr('k57', N.Names(57), 'name by index');
+    CheckEqualInt(57, N.Find('k57').AsInt64, 'find');
+    N.Put('k3', TJsonNode.NewInt64(-3));
+    CheckEqualInt(100, N.Count, 'replace keeps count');
+    CheckEqualInt(-3, N.Find('k3').AsInt64, 'replaced');
+  finally
+    N.Free;
+  end;
+end;
+
+procedure AddToObject;
+var
+  N: TJsonNode;
+begin
+  N := TJsonNode.NewObject;
+  try
+    N.Add(TJsonNode.NewString('leaks unless freed by Add'));
+  finally
+    N.Free;
+  end;
+end;
+
+procedure PutToArray;
+var
+  N: TJsonNode;
+begin
+  N := TJsonNode.NewArray;
+  try
+    N.Put('a', TJsonNode.NewString('leaks unless freed by Put'));
+  finally
+    N.Free;
+  end;
+end;
+
+procedure TestOwnershipOnWrongKind;
+begin
+  // heaptrc (scripts/test.sh) reports a leak if the refused node is not freed
+  CheckRaises(EJsonError, AddToObject, 'Add on an object raises');
+  CheckRaises(EJsonError, PutToArray, 'Put on an array raises');
+end;
+
+procedure NewDoubleNaN;
+begin
+  TJsonNode.NewDouble(0.0 / 0.0);
+end;
+
+procedure TestNewDoubleRejectsNonFinite;
+begin
+  CheckRaises(EJsonError, NewDoubleNaN, 'NaN rejected');
+  CheckRaises(EJsonError, NewDoubleInf, 'Infinity rejected');
+end;
+
+procedure TestStringArrayHelpers;
+var
+  A, B: TStringArray;
+  N: TJsonNode;
+begin
+  SetLength(A, 3);
+  A[0] := 'plain';
+  A[1] := 'na' + #$00EF + 've' + #$4E2D;
+  A[2] := #$D83D#$DE00;
+  N := StringArrayToJson(A);
+  try
+    CheckEqualStr('["plain","na' + #$00EF + 've' + #$4E2D + '","' + #$D83D#$DE00 + '"]', N.ToJson, 'to json');
+    B := JsonToStringArray(N);
+    CheckEqualInt(3, Length(B), 'length');
+    CheckEqualStr(A[1], B[1], 'CJK item');
+    CheckEqualStr(A[2], B[2], 'emoji item');
+  finally
+    N.Free;
+  end;
+  CheckEqualInt(0, Length(JsonToStringArray(nil)), 'nil gives empty');
+  N := TJsonNode.NewNull;
+  try
+    CheckEqualInt(0, Length(JsonToStringArray(N)), 'null gives empty');
+  finally
+    N.Free;
+  end;
+  N := TJsonNode.Parse('[1]');
+  try
+    try
+      JsonToStringArray(N);
+      Check(False, 'non-string item must raise');
+    except
+      on EJsonError do Check(True, 'non-string item raises');
+    end;
+  finally
+    N.Free;
+  end;
+  N := StringArrayToJson(nil);
+  try
+    CheckEqualStr('[]', N.ToJson, 'empty array');
+  finally
+    N.Free;
+  end;
+end;
+
 procedure RunJsonTests;
 begin
   RunTest('json scalars', TestScalars);
@@ -465,6 +604,11 @@ begin
   RunTest('utf8 helpers', TestUtf8Helpers);
   RunTest('utf8 invalid input', TestUtf8Invalid);
   RunTest('json unicode round trip', TestUnicodeDocumentRoundTrip);
+  RunTest('json non-ANSI member names', TestNonAnsiMemberNames);
+  RunTest('json many members', TestManyMembers);
+  RunTest('json refused node is freed', TestOwnershipOnWrongKind);
+  RunTest('json NewDouble non-finite', TestNewDoubleRejectsNonFinite);
+  RunTest('json string array helpers', TestStringArrayHelpers);
 end;
 
 end.

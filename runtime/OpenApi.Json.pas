@@ -7,7 +7,7 @@ unit OpenApi.Json;
 interface
 
 uses
-  SysUtils, Classes, Contnrs, OpenApi.Types;
+  SysUtils, Classes, Contnrs, Math, OpenApi.Types;
 
 const
   JsonMaxDepth = 512;
@@ -23,7 +23,7 @@ type
     FBool: Boolean;
     FText: string;           // string value, or the number as written
     FChildren: TObjectList;  // array items / object member values
-    FNames: TStringList;     // object member names (parallel to FChildren)
+    FNames: array of string; // object member names (parallel to FChildren, may be longer; UnicodeString, not TStringList)
     procedure RequireKind(AKind: TJsonKind; const What: string);
     procedure RequireContainer;
     procedure WriteTo(var Buf: string; var Len: Integer);
@@ -55,6 +55,11 @@ type
     class function NewObject: TJsonNode;
     function Clone: TJsonNode;
   end;
+
+{ TStringArray <-> JSON array of strings. JsonToStringArray gives an empty array for
+  nil or JSON null and raises EJsonError for anything that is not an array of strings. }
+function StringArrayToJson(const A: TStringArray): TJsonNode;
+function JsonToStringArray(Node: TJsonNode): TStringArray;
 
 function StringToUtf8Bytes(const S: string): TBytes;
 function Utf8BytesToString(const B: TBytes): string;
@@ -257,14 +262,11 @@ begin
   FKind := AKind;
   if AKind in [jkArray, jkObject] then
     FChildren := TObjectList.Create(True);
-  if AKind = jkObject then
-    FNames := TStringList.Create;
 end;
 
 destructor TJsonNode.Destroy;
 begin
   FChildren.Free;
-  FNames.Free;
   inherited Destroy;
 end;
 
@@ -344,7 +346,11 @@ end;
 
 function TJsonNode.Add(Node: TJsonNode): TJsonNode;
 begin
-  RequireKind(jkArray, 'an array');
+  if FKind <> jkArray then
+  begin
+    Node.Free; // ownership passed to us even when we refuse it
+    RequireKind(jkArray, 'an array');
+  end;
   if Node = nil then
     Node := NewNull;
   FChildren.Add(Node);
@@ -354,7 +360,7 @@ end;
 function TJsonNode.Names(Index: Integer): string;
 begin
   RequireKind(jkObject, 'an object');
-  if (Index < 0) or (Index >= FNames.Count) then
+  if (Index < 0) or (Index >= FChildren.Count) then
     raise EJsonError.Create('JSON index out of range: ' + IntToStr(Index));
   Result := FNames[Index];
 end;
@@ -366,7 +372,7 @@ begin
   Result := nil;
   if FKind <> jkObject then
     Exit;
-  for I := 0 to FNames.Count - 1 do
+  for I := 0 to FChildren.Count - 1 do
     if FNames[I] = Name then
     begin
       Result := TJsonNode(FChildren[I]);
@@ -383,10 +389,14 @@ function TJsonNode.Put(const Name: string; Node: TJsonNode): TJsonNode;
 var
   I: Integer;
 begin
-  RequireKind(jkObject, 'an object');
+  if FKind <> jkObject then
+  begin
+    Node.Free; // ownership passed to us even when we refuse it
+    RequireKind(jkObject, 'an object');
+  end;
   if Node = nil then
     Node := NewNull;
-  for I := 0 to FNames.Count - 1 do
+  for I := 0 to FChildren.Count - 1 do
     if FNames[I] = Name then
     begin
       if FChildren[I] <> Node then
@@ -394,7 +404,9 @@ begin
       Result := Node;
       Exit;
     end;
-  FNames.Add(Name);
+  if Length(FNames) = FChildren.Count then
+    SetLength(FNames, FChildren.Count * 2 + 4);
+  FNames[FChildren.Count] := Name;
   FChildren.Add(Node);
   Result := Node;
 end;
@@ -418,7 +430,7 @@ end;
 
 class function TJsonNode.NewDouble(Value: Double): TJsonNode;
 begin
-  if (Value <> Value) or (Value = 1.0 / 0.0) or (Value = -1.0 / 0.0) then
+  if IsNan(Value) or IsInfinite(Value) then
     raise EJsonError.Create('NaN and Infinity cannot be represented in JSON');
   Result := TJsonNode.Create(jkNumber);
   Result.FText := FormatDoubleInvariant(Value);
@@ -454,7 +466,9 @@ begin
     jkObject:
       for I := 0 to FChildren.Count - 1 do
       begin
-        Result.FNames.Add(FNames[I]);
+        if Length(Result.FNames) = Result.FChildren.Count then
+          SetLength(Result.FNames, Result.FChildren.Count * 2 + 4);
+        Result.FNames[Result.FChildren.Count] := FNames[I];
         Result.FChildren.Add(TJsonNode(FChildren[I]).Clone);
       end;
   end;
@@ -876,6 +890,38 @@ begin
     Result := P.ParseDocument;
   finally
     P.Free;
+  end;
+end;
+
+function StringArrayToJson(const A: TStringArray): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  try
+    for I := 0 to Length(A) - 1 do
+      Result.Add(TJsonNode.NewString(A[I]));
+  except
+    Result.Free;
+    raise;
+  end;
+end;
+
+function JsonToStringArray(Node: TJsonNode): TStringArray;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (Node = nil) or (Node.Kind = jkNull) then
+    Exit;
+  if Node.Kind <> jkArray then
+    raise EJsonError.Create('JSON value is not an array of strings');
+  SetLength(Result, Node.Count);
+  for I := 0 to Node.Count - 1 do
+  begin
+    if Node.Items(I).Kind <> jkString then
+      raise EJsonError.Create('JSON array item ' + IntToStr(I) + ' is not a string');
+    Result[I] := Node.Items(I).AsString;
   end;
 end;
 
