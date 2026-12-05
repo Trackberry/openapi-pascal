@@ -71,6 +71,7 @@ class FpcCompileTest < Minitest::Test
   # FPC reads #233 as a byte in the source code page; the generated literals
   # must name the UTF-16 code unit instead, so non-ASCII names bind.
   def test_non_ascii_names_values_and_discriminators_bind
+    ["", "DefaultSystemCodePage := 1252;"].each do |startup|
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")
       OpenApiPascal::Generator.new(fixture_spec("unicode31.json"), unit_prefix: "Uni").write(gen_dir)
@@ -80,7 +81,10 @@ class FpcCompileTest < Minitest::Test
         uses SysUtils, OpenApi.Json, Uni.Models, Uni.Api;
         var M: TMenu; N, Back: TJsonNode;
         begin
+          #{startup}
           N := TJsonNode.Parse('{"caf\\u00e9":"au lait","size":"cr\\u00e8me",' +
+            '"\\u20ac":7,"\\u4e2d":"zh","\\ud83d\\ude00":"smile","toppings":["\\u20ac","\\u4e2d\\ud83d\\ude00"],' +
+            '"\\u20ac\\u4e2d":["a\\u00e9"],' +
             '"pastry":{"t\\u00fcp":"\\u00fc","apples":3}}');
           M := TMenu.FromJson(N);
           if not M.HasCaf then Halt(2);
@@ -88,6 +92,12 @@ class FpcCompileTest < Minitest::Test
           if M.Size <> 'cr' + WideChar(232) + 'me' then Halt(4);
           if M.Size <> MenuSizeCrMe then Halt(5);
           if not (M.Pastry is TStrudel) then Halt(7);
+          if M.Unnamed <> 7 then Halt(20);
+          if M.Unnamed2 <> 'zh' then Halt(21);
+          if M.Unnamed3 <> 'smile' then Halt(22);
+          if (Length(M.Toppings) <> 2) or (M.Toppings[0] <> WideChar(8364)) or
+            (M.Toppings[1] <> WideChar($4E2D) + WideChar($D83D) + WideChar($DE00)) then Halt(23);
+          if (Length(M.Unnamed4) <> 1) or (M.Unnamed4[0] <> 'a' + WideChar(233)) then Halt(24);
           Back := M.ToJson;
           if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(8); end;
           Back.Free; M.Free; N.Free;
@@ -105,6 +115,7 @@ class FpcCompileTest < Minitest::Test
         end.
       PAS
       assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
     end
   end
 
@@ -237,6 +248,25 @@ class FpcCompileTest < Minitest::Test
         end.
       PAS
       assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  # No schemas, no paths: no empty type sections.
+  def test_specs_without_paths_or_schemas_compile
+    [[{}, {}], [{ "A" => { "type" => "object", "properties" => { "x" => { "type" => "integer" } } } }, {}]].each do |schemas, paths|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(doc_with(schemas, paths: paths)), unit_prefix: "Em").write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, Em.Models, Em.Api;
+          begin
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
     end
   end
 

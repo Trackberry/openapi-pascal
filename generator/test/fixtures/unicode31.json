@@ -42,6 +42,27 @@
               "\ud83d\ude00 smile"
             ]
           },
+          "\u20ac": {
+            "type": "integer"
+          },
+          "\u4e2d": {
+            "type": "string"
+          },
+          "\ud83d\ude00": {
+            "type": "string"
+          },
+          "toppings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "\u20ac\u4e2d": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "pastry": {
             "$ref": "#/components/schemas/Pastry"
           }
