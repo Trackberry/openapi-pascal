@@ -40,8 +40,14 @@ var
   I: Integer;
 begin
   Result := <%= Q::NODE %>.NewArray;
-  for I := 0 to AList.Count - 1 do
-    Result.Add(<%= Q::NODE %>.<%= make %>(AList[I]));
+  try
+    for I := 0 to AList.Count - 1 do
+      Result.Add(<%= Q::NODE %>.<%= make %>(AList[I]));
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
 end;
 <% else -%>
 function <%= reader %>(ANode: <%= Q::NODE %>): <%= type %>;
@@ -61,8 +67,14 @@ var
   I: Integer;
 begin
   Result := <%= Q::NODE %>.NewArray;
-  for I := Low(AValues) to High(AValues) do
-    Result.Add(<%= Q::NODE %>.<%= make %>(AValues[I]));
+  try
+    for I := Low(AValues) to High(AValues) do
+      Result.Add(<%= Q::NODE %>.<%= make %>(AValues[I]));
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
 end;
 <% end -%>
 <% end -%>

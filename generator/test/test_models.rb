@@ -56,6 +56,17 @@ class ModelsTest < Minitest::Test
     assert_has to, "Result.Put('nick_name', OpenApi.Json.TJsonNode.NewNull)"
   end
 
+  def test_builders_free_their_node_when_a_write_raises
+    to = method_impl(@models, "function TNewPet.ToJson")
+    assert_has to, "  try\n"
+    assert_has to, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
+    list = method_impl(@models, "function TPetList.ToJson")
+    assert_has list, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
+    assert_has @models, "function Int64ArrayToJson"
+    assert_has method_impl(@models, "function Int64ArrayToJson"), "    raise;"
+    assert_has method_impl(@models, "function StringListToJson"), "    raise;"
+  end
+
   def test_formats_map_to_pascal_types
     decl = class_decl(@models, "TNewPet")
     assert_has decl, "property BirthDate: string read"

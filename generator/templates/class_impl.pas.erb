@@ -85,13 +85,21 @@ var
 <% end -%>
 begin
   Result := <%= Q::NODE %>.NewObject;
+<% if c.props.any? || c.keeps_additional? -%>
+  try
 <% c.props.each do |p| -%>
-<%= text(indent(write_lines(p), 2)) %>
+<%= text(indent(write_lines(p), 4)) %>
 <% end -%>
 <% if c.keeps_additional? -%>
-  if FAdditionalProperties <> nil then
-    for I := 0 to FAdditionalProperties.Count - 1 do
-      Result.Put(FAdditionalProperties.Names(I),
-        FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+<% end -%>
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
 <% end -%>
 end;

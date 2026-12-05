@@ -23,11 +23,17 @@ var
   I: Integer;
 begin
   Result := <%= Q::NODE %>.NewArray;
-  for I := 0 to Count - 1 do
-    if Items[I] = nil then
-      Result.Add(<%= Q::NODE %>.NewNull)
-    else
-      Result.Add(Items[I].ToJson);
+  try
+    for I := 0 to Count - 1 do
+      if Items[I] = nil then
+        Result.Add(<%= Q::NODE %>.NewNull)
+      else
+        Result.Add(Items[I].ToJson);
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
 end;
 
 function <%= l.name %>.Add(AItem: <%= l.item.name %>): Integer;

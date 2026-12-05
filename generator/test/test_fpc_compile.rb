@@ -142,6 +142,54 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # A property write that raises must not leak the half built node. (The runtime's NewDouble(NaN)
+  # cannot be used to provoke it: it crashes on FPC/arm64 instead of raising EJsonError.)
+  def test_to_json_frees_the_result_when_a_property_write_raises
+    ref = ->(n) { { "$ref" => "#/components/schemas/#{n}" } }
+    spec = doc_with({
+      "Holder" => { "type" => "object", "properties" => { "name" => { "type" => "string" }, "pet" => ref.call("Pet") } },
+      "Pet" => { "oneOf" => [ref.call("Cat"), ref.call("Dog")],
+                 "discriminator" => { "propertyName" => "kind",
+                                      "mapping" => { "cat" => "#/components/schemas/Cat", "dog" => "#/components/schemas/Dog" } } },
+      "Cat" => { "type" => "object", "properties" => { "kind" => { "type" => "string" } } },
+      "Dog" => { "type" => "object", "properties" => { "kind" => { "type" => "string" } } }
+    }, paths: { "/r" => { "get" => { "operationId" => "list_pets", "tags" => ["R"], "responses" => {
+      "200" => { "description" => "ok", "content" => { "application/json" => { "schema" => {
+        "type" => "array", "items" => ref.call("Pet") } } } } } } } })
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Rd").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Rd.Models, Rd.Api;
+        type
+          TBoomCat = class(TCat)
+            function ToJson: TJsonNode; override;
+          end;
+        function TBoomCat.ToJson: TJsonNode;
+        begin
+          raise EJsonError.Create('boom');
+        end;
+        var H: THolder; L: TPetList; J: TJsonNode; Raised: Integer;
+        begin
+          Raised := 0;
+          H := THolder.Create;
+          H.Name := 'x'; H.Pet := TBoomCat.Create;
+          try J := H.ToJson; J.Free; except on EJsonError do Inc(Raised); end;
+          H.Free;
+          L := TPetList.Create(True);
+          L.Add(TCat.Create); L.Add(TBoomCat.Create);
+          try J := L.ToJson; J.Free; except on EJsonError do Inc(Raised); end;
+          L.Free;
+          if Raised <> 2 then Halt(2);
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   def test_mini_fixture_compiles
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")
