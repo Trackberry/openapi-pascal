@@ -21,7 +21,7 @@ fi
 mkdir -p build/units
 "$FPC" -MDELPHIUNICODE -Sh -O1 -gh -vewn -Furuntime -Futests -FEbuild -FUbuild/units tests/RuntimeTests.dpr
 
-# heaptrc prints "N unfreed memory blocks : B" (and a dump) at exit only when something leaked
+# heaptrc prints "N unfreed memory blocks : B" at exit (on Linux even when N is 0, after a "Heap dump by heaptrc" header): only a non-zero N is a leak.
 run_suite() {
   label="$1"
   out="build/test-output-$label.log"
@@ -30,7 +30,7 @@ run_suite() {
   code=$?
   set -e
   cat "$out"
-  if grep -q 'unfreed memory blocks' "$out" || grep -q 'Heap dump by heaptrc' "$out"; then
+  if grep -Eq "^[[:space:]]*[1-9][0-9]* unfreed memory blocks" "$out"; then
     echo "heaptrc reported leaked memory in the $label run" >&2
     code=1
   fi
