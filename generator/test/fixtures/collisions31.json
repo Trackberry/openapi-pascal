@@ -1,0 +1,1471 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Collisions",
+    "version": "1"
+  },
+  "paths": {
+    "/things/{id}": {
+      "get": {
+        "operationId": "get_thing",
+        "tags": [
+          "Things"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Strings"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "IntToStr",
+            "in": "query",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "name": "Classes",
+            "in": "query",
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "name": "SysUtils",
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "ratio",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "number"
+            }
+          }
+        ]
+      }
+    },
+    "/int_to_str": {
+      "post": {
+        "operationId": "IntToStr",
+        "tags": [
+          "Things"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Stream"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Strings"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tstrings": {
+      "post": {
+        "operationId": "TStrings",
+        "tags": [
+          "Things"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/List"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/known": {
+      "get": {
+        "operationId": "IsKnownMember",
+        "tags": [
+          "Things"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Component"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/bool": {
+      "get": {
+        "operationId": "ApiBoolToText",
+        "tags": [
+          "Things"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ]
+      }
+    },
+    "/classes": {
+      "get": {
+        "operationId": "Classes",
+        "tags": [
+          "Classes"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Strings": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Strings"
+            }
+          },
+          "payload": {
+            "type": "object"
+          },
+          "stream": {
+            "$ref": "#/components/schemas/Stream"
+          },
+          "json": {
+            "$ref": "#/components/schemas/JsonNode"
+          },
+          "StringsMembers": {
+            "type": "string"
+          }
+        }
+      },
+      "List": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/List"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Stream": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Stream"
+            }
+          },
+          "payload": {
+            "type": "object"
+          },
+          "list": {
+            "$ref": "#/components/schemas/List"
+          }
+        }
+      },
+      "Persistent": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Persistent"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Component": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Component"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "DateTime": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DateTime"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "FormatSettings": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormatSettings"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "JsonNode": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JsonNode"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "ApiClientBase": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ApiClientBase"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "StringList": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StringList"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "ObjectList": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ObjectList"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Bytes": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Bytes"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "HttpHeaders": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HttpHeaders"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "HttpResponse": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HttpResponse"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "QueryBuilder": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QueryBuilder"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Int64Array": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Int64Array"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Exception": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Exception"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Classes": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Classes"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "SysUtils": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SysUtils"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      },
+      "Object": {
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": "string"
+          },
+          "IntToStr": {
+            "type": "integer"
+          },
+          "Classes": {
+            "type": "string"
+          },
+          "SysUtils": {
+            "type": "string"
+          },
+          "Contnrs": {
+            "type": "string"
+          },
+          "OpenApi": {
+            "type": "string"
+          },
+          "ApiBoolToText": {
+            "type": "string"
+          },
+          "IsKnownMember": {
+            "type": "integer"
+          },
+          "tStrings": {
+            "type": "string"
+          },
+          "tStream": {
+            "type": "integer"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "a",
+              "b"
+            ]
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "counts": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            }
+          },
+          "peers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Object"
+            }
+          },
+          "payload": {
+            "type": "object"
+          }
+        }
+      }
+    }
+  }
+}

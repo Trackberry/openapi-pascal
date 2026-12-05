@@ -1,0 +1,318 @@
+# frozen_string_literal: true
+
+require_relative "test_helper"
+require "tmpdir"
+require "open3"
+require "fileutils"
+
+# Compiles generated units with Free Pascal against the runtime units and runs a
+# round trip. Skipped when fpc or the runtime directory is not available.
+#   OPENAPI_PASCAL_RUNTIME  directory with OpenApi.Json.pas etc. (default: <repo>/runtime)
+#   FPC                     the compiler (default: fpc on PATH, then /opt/homebrew/bin/fpc)
+class FpcCompileTest < Minitest::Test
+  include TestHelper
+
+  REPO = File.expand_path("../..", __dir__)
+  RUNTIME = ENV.fetch("OPENAPI_PASCAL_RUNTIME", File.join(REPO, "runtime"))
+
+  def fpc
+    @fpc ||= [ENV["FPC"], "/opt/homebrew/bin/fpc", *ENV["PATH"].to_s.split(":").map { |d| File.join(d, "fpc") }]
+             .compact.find { |path| File.executable?(path) }
+  end
+
+  def setup
+    skip "fpc not found" unless fpc
+    skip "runtime units not found in #{RUNTIME}" unless File.exist?(File.join(RUNTIME, "OpenApi.Json.pas")) &&
+                                                          File.exist?(File.join(RUNTIME, "OpenApi.Client.pas"))
+  end
+
+  def compile_and_run(dir, program, prefix_dirs)
+    File.write(File.join(dir, "Probe.pas"), program)
+    build = File.join(dir, "build")
+    FileUtils.mkdir_p(build)
+    args = [fpc, "-MDELPHIUNICODE", "-gh", "-Fu#{RUNTIME}", *prefix_dirs.map { |d| "-Fu#{d}" }, "-FE#{build}", "-FU#{build}",
+            File.join(dir, "Probe.pas")]
+    out, status = Open3.capture2e(*args)
+    assert status.success?, "fpc failed:\n#{out.lines.grep(/Error|Fatal/).first(10).join}"
+    run_out, run_status = Open3.capture2e(File.join(build, "Probe"))
+    assert run_status.success?, "probe failed (#{run_status.exitstatus}): #{run_out}"
+    refute_match(/^\s*[1-9]\d* unfreed memory blocks/, run_out, "probe leaked memory (heaptrc):\n#{run_out}")
+    run_out.split(/^Heap dump by heaptrc/).first.to_s
+  end
+
+  def test_union_fixture_compiles_and_round_trips
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("unions31.json"), unit_prefix: "Shapes").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Shapes.Models, Shapes.Api;
+        var D: TDrawing; N, Back: TJsonNode;
+        begin
+          N := TJsonNode.Parse('{"shapes":[{"kind":"round","radius":1.5},{"kind":"boxy","side":2},{"kind":"weird","x":1}],' +
+            '"background":null,"extra":"x","root":{"value":null,"children":[{"value":3}],"unknown":true}}');
+          D := TDrawing.FromJson(N);
+          if not (D.Shapes[0] is TCircle) then Halt(2);
+          if not (D.Shapes[1] is TSquare) then Halt(3);
+          if D.Shapes[2].ClassType <> TCircleOrSquare then Halt(4);
+          if not D.BackgroundIsNull then Halt(5);
+          if not D.Root.Children[0].HasValue then Halt(6);
+          Back := D.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(7); end;
+          Back.Free; D.Free; N.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  # FPC reads #233 as a byte in the source code page; the generated literals
+  # must name the UTF-16 code unit instead, so non-ASCII names bind.
+  def test_non_ascii_names_values_and_discriminators_bind
+    ["", "DefaultSystemCodePage := 1252;"].each do |startup|
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("unicode31.json"), unit_prefix: "Uni").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Uni.Models, Uni.Api;
+        var M: TMenu; N, Back: TJsonNode;
+        begin
+          #{startup}
+          N := TJsonNode.Parse('{"caf\\u00e9":"au lait","size":"cr\\u00e8me",' +
+            '"\\u20ac":7,"\\u4e2d":"zh","\\ud83d\\ude00":"smile","toppings":["\\u20ac","\\u4e2d\\ud83d\\ude00"],' +
+            '"\\u20ac\\u4e2d":["a\\u00e9"],' +
+            '"pastry":{"t\\u00fcp":"\\u00fc","apples":3}}');
+          M := TMenu.FromJson(N);
+          if not M.HasCaf then Halt(2);
+          if M.Caf <> 'au lait' then Halt(3);
+          if M.Size <> 'cr' + WideChar(232) + 'me' then Halt(4);
+          if M.Size <> MenuSizeCrMe then Halt(5);
+          if not (M.Pastry is TStrudel) then Halt(7);
+          if M.Unnamed <> 7 then Halt(20);
+          if M.Unnamed2 <> 'zh' then Halt(21);
+          if M.Unnamed3 <> 'smile' then Halt(22);
+          if (Length(M.Toppings) <> 2) or (M.Toppings[0] <> WideChar(8364)) or
+            (M.Toppings[1] <> WideChar($4E2D) + WideChar($D83D) + WideChar($DE00)) then Halt(23);
+          if (Length(M.Unnamed4) <> 1) or (M.Unnamed4[0] <> 'a' + WideChar(233)) then Halt(24);
+          Back := M.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(8); end;
+          Back.Free; M.Free; N.Free;
+          N := TJsonNode.Parse('{"size":"\\ud83d\\ude00 smile"}');
+          M := TMenu.FromJson(N);
+          if M.Size <> MenuSizeSmile then Halt(11);
+          M.Free; N.Free;
+          N := TJsonNode.Parse('{"t\\u00fcp":"\\u00e9\\ud83d\\ude00","layers":2}');
+          M := TMenu.Create;
+          M.Pastry := TPastry.FromJson(N);
+          if not (M.Pastry is TCroissant) then Halt(9);
+          if TCroissant(M.Pastry).Layers <> 2 then Halt(10);
+          M.Free; N.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+    end
+  end
+
+  # Schemas and members named after RTL and runtime identifiers (Strings, Stream, IntToStr,
+  # JsonNode, ...) must not change what the generated bodies refer to.
+  def test_names_colliding_with_rtl_and_runtime_identifiers_compile_and_round_trip
+    [["T", "TStrings", "TStream", "TJsonNode"], ["X", "XStrings", "XStream", "XJsonNode"]].each do |prefix, strings, stream, json_node|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        OpenApiPascal::Generator.new(fixture_spec("collisions31.json"), unit_prefix: "Col", class_prefix: prefix)
+                                .write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, Classes, OpenApi.Json, Col.Models, Col.Api;
+          var S, Back: #{strings}; N, J: OpenApi.Json.TJsonNode; L: TStringList;
+          begin
+            N := OpenApi.Json.TJsonNode.Parse('{"value":"v","IntToStr":5,"Classes":"c","tags":["a","b"],' +
+              '"counts":[1,2],"stream":{"list":{"value":"deep"}},"json":{"payload":{"k":1}},"extra":true}');
+            S := #{strings}.FromJson(N);
+            if S.IntToStr <> 5 then Halt(2);
+            if S.Classes_ <> 'c' then Halt(3);
+            if Length(S.Tags) <> 2 then Halt(4);
+            if S.Stream.List.Value <> 'deep' then Halt(5);
+            J := S.ToJson;
+            if J.ToJson <> N.ToJson then begin Writeln(J.ToJson); Halt(6); end;
+            J.Free; S.Free; N.Free;
+            L := TStringList.Create;
+            L.Free;
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
+    end
+  end
+
+  # A property write that raises must not leak the half built node. (The runtime's NewDouble(NaN)
+  # cannot be used to provoke it: it crashes on FPC/arm64 instead of raising EJsonError.)
+  def test_to_json_frees_the_result_when_a_property_write_raises
+    ref = ->(n) { { "$ref" => "#/components/schemas/#{n}" } }
+    spec = doc_with({
+      "Holder" => { "type" => "object", "properties" => { "name" => { "type" => "string" }, "pet" => ref.call("Pet") } },
+      "Pet" => { "oneOf" => [ref.call("Cat"), ref.call("Dog")],
+                 "discriminator" => { "propertyName" => "kind",
+                                      "mapping" => { "cat" => "#/components/schemas/Cat", "dog" => "#/components/schemas/Dog" } } },
+      "Cat" => { "type" => "object", "properties" => { "kind" => { "type" => "string" } } },
+      "Dog" => { "type" => "object", "properties" => { "kind" => { "type" => "string" } } }
+    }, paths: { "/r" => { "get" => { "operationId" => "list_pets", "tags" => ["R"], "responses" => {
+      "200" => { "description" => "ok", "content" => { "application/json" => { "schema" => {
+        "type" => "array", "items" => ref.call("Pet") } } } } } } } })
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Rd").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Rd.Models, Rd.Api;
+        type
+          TBoomCat = class(TCat)
+            function ToJson: TJsonNode; override;
+          end;
+        function TBoomCat.ToJson: TJsonNode;
+        begin
+          raise EJsonError.Create('boom');
+        end;
+        var H: THolder; L: TPetList; J: TJsonNode; Raised: Integer;
+        begin
+          Raised := 0;
+          H := THolder.Create;
+          H.Name := 'x'; H.Pet := TBoomCat.Create;
+          try J := H.ToJson; J.Free; except on EJsonError do Inc(Raised); end;
+          H.Free;
+          L := TPetList.Create(True);
+          L.Add(TCat.Create); L.Add(TBoomCat.Create);
+          try J := L.ToJson; J.Free; except on EJsonError do Inc(Raised); end;
+          L.Free;
+          if Raised <> 2 then Halt(2);
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  # Several mapping values per subclass, and allOf inheritance from a base with a discriminator.
+  def test_discriminator_mappings_with_several_values_and_allof_inheritance
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("discriminators31.json"), unit_prefix: "Dis").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Dis.Models, Dis.Api;
+        var Z: TZoo; N, Back: TJsonNode; A: TAnimal;
+        begin
+          N := TJsonNode.Parse('{"animals":[' +
+            '{"kind":"puppy","name":"Rex","tags":["a","b"],"bark":true,"owner":{"name":"Al"}},' +
+            '{"kind":"cat","name":"Tom","lives":9},' +
+            '{"kind":"Bird","wingspan":1.5},' +
+            '{"kind":"dog","name":"Ace","bark":false},' +
+            '{"kind":"weird","name":"x","extra":1}],' +
+            '"star":{"kind":"cat","lives":3},' +
+            '"rides":[{"type":"auto","wheels":4},{"type":"car","wheels":3},{"type":"bike","gears":21}]}');
+          Z := TZoo.FromJson(N);
+          if not (Z.Animals[0] is TDog) then Halt(2);
+          if not (Z.Animals[1] is TCat) then Halt(3);
+          if not (Z.Animals[2] is TBird) then Halt(4);
+          if not (Z.Animals[3] is TDog) then Halt(5);
+          if Z.Animals[4].ClassType <> TAnimal then Halt(6);
+          if Z.Animals[0].Name <> 'Rex' then Halt(7);
+          if Length(Z.Animals[0].Tags) <> 2 then Halt(8);
+          if TDog(Z.Animals[0]).Owner.Name <> 'Al' then Halt(9);
+          if TCat(Z.Animals[1]).Lives <> 9 then Halt(10);
+          if TCat(Z.Animals[1]).Name <> 'Tom' then Halt(11);
+          if Z.Animals[4].AdditionalProperties.Count <> 1 then Halt(12);
+          if not (Z.Star is TCat) then Halt(13);
+          if not (Z.Rides[0] is TCar) then Halt(14);
+          if not (Z.Rides[1] is TCar) then Halt(15);
+          if not (Z.Rides[2] is TBike) then Halt(16);
+          Back := Z.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(17); end;
+          Back.Free; Z.Free; N.Free;
+          A := TCat.Create;
+          A.Kind := 'cat'; A.Name := 'Mia'; TCat(A).Lives := 1;
+          Back := A.ToJson;
+          if Back.ToJson <> '{"kind":"cat","name":"Mia","lives":1}' then begin Writeln(Back.ToJson); Halt(18); end;
+          Back.Free; A.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  # No schemas, no paths: no empty type sections.
+  def test_specs_without_paths_or_schemas_compile
+    [[{}, {}], [{ "A" => { "type" => "object", "properties" => { "x" => { "type" => "integer" } } } }, {}]].each do |schemas, paths|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(doc_with(schemas, paths: paths)), unit_prefix: "Em").write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, Em.Models, Em.Api;
+          begin
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
+    end
+  end
+
+  def test_mini_fixture_compiles
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("mini30.yaml"), unit_prefix: "Mini").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Mini.Models, Mini.Api;
+        var P: TNewPet; J: TJsonNode;
+        begin
+          P := TNewPet.Create;
+          P.Name := 'Rex'; P.NickNameIsNull := True; P.Status := NewPetStatusOnHold;
+          J := P.ToJson;
+          Writeln(J.ToJson);
+          J.Free;
+          P.Free;
+        end.
+      PAS
+      assert_equal '{"name":"Rex","nick_name":null,"status":"on-hold"}', compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  def test_trackberry_spec_compiles
+    path = TRACKBERRY_SPEC
+    assert File.exist?(path), "Trackberry spec not found at #{path}"
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(OpenApiPascal::Spec.load_file(path), unit_prefix: "Trackberry").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Trackberry.Models, Trackberry.Api;
+        var S: TShipment; N, J: TJsonNode;
+        begin
+          N := TJsonNode.Parse('{"id":"shp_1","vessel_tracking":null,"extra":1}');
+          S := TShipment.FromJson(N);
+          if not S.VesselTrackingIsNull then Halt(2);
+          J := S.ToJson;
+          Writeln(J.ToJson);
+          J.Free; S.Free; N.Free;
+        end.
+      PAS
+      assert_equal '{"id":"shp_1","vessel_tracking":null,"extra":1}', compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+end

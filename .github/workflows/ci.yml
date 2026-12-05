@@ -69,3 +69,26 @@ jobs:
       # a good one accepted, through the default transport (OpenSSL on Linux, WinHTTP on Windows).
       - name: TLS certificate verification tests
         run: OPENAPI_PASCAL_TLS_TESTS=1 ./build/RuntimeTests
+
+  generator:
+    name: Generator
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: '4.0'
+
+      - name: Install Free Pascal
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fpc
+
+      - name: Generator tests, including Free Pascal compiles of the output
+        env:
+          OPENAPI_PASCAL_RUNTIME: ${{ github.workspace }}/runtime
+        run: generator/test/run

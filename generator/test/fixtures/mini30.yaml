@@ -1,0 +1,273 @@
+openapi: 3.0.3
+info:
+  title: Mini pets
+  version: "1.2.3"
+tags:
+  - name: Pets
+  - name: ERP sandbox
+paths:
+  /pets:
+    parameters:
+      - $ref: "#/components/parameters/Version"
+    get:
+      operationId: list_pets
+      tags: [Pets]
+      summary: List the pets.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          schema:
+            type: string
+            enum: [available, sold, "on-hold"]
+        - name: tag
+          in: query
+          style: form
+          explode: false
+          schema:
+            type: array
+            items:
+              type: string
+        - name: colour
+          in: query
+          schema:
+            type: array
+            items:
+              type: string
+        - name: only_mine
+          in: query
+          schema:
+            type: boolean
+        - name: min_weight
+          in: query
+          schema:
+            type: number
+        - name: Idempotency-Key
+          in: header
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/Pet"
+                  has_more:
+                    type: boolean
+    post:
+      operationId: createPet
+      tags: [Pets]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NewPet"
+      responses:
+        "201":
+          description: created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+  /pets/{pet_id}:
+    get:
+      operationId: getPet
+      tags: [Pets]
+      parameters:
+        - name: pet_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Pet"
+    delete:
+      operationId: deletePet
+      tags: [Pets]
+      parameters:
+        - name: pet_id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "204":
+          description: gone
+  /pets/{pet_id}/photo:
+    get:
+      operationId: download_photo
+      tags: [Pets]
+      parameters:
+        - name: pet_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: the file
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+    put:
+      operationId: upload_photo
+      tags: [Pets]
+      parameters:
+        - name: pet_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "204":
+          description: stored
+  /pets/{pet_id}/notes:
+    put:
+      operationId: replace_notes
+      tags: [Pets]
+      parameters:
+        - name: pet_id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: string
+      responses:
+        "200":
+          description: ok
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties:
+                  type: string
+  /sandbox/reset:
+    post:
+      operationId: reset_sandbox
+      tags: [ERP sandbox]
+      responses:
+        "200":
+          description: ok
+          content:
+            text/csv:
+              schema:
+                type: string
+components:
+  parameters:
+    Version:
+      name: Trackberry-Version
+      in: header
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+  schemas:
+    NewPet:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        nick_name:
+          type: string
+          nullable: true
+        status:
+          type: string
+          enum: [available, sold, "on-hold"]
+        birth_date:
+          type: string
+          format: date
+        weight:
+          type: number
+          format: double
+        age_months:
+          type: integer
+          format: int32
+        count:
+          type: integer
+          format: int64
+        vaccinated:
+          type: boolean
+        lucky_numbers:
+          type: array
+          items:
+            type: integer
+        aliases:
+          type: array
+          items:
+            type: string
+        owner:
+          type: object
+          nullable: true
+          properties:
+            email:
+              type: string
+        toys:
+          type: array
+          items:
+            type: object
+            properties:
+              title:
+                type: string
+              colour:
+                type: string
+                enum: [red, green]
+        tags:
+          type: object
+          additionalProperties:
+            type: string
+        free_form:
+          type: object
+    Pet:
+      allOf:
+        - $ref: "#/components/schemas/NewPet"
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+            friend:
+              $ref: "#/components/schemas/Pet"
+    Colour:
+      type: string
+      enum: [red, green]
+    Strict:
+      type: object
+      additionalProperties: false
+      properties:
+        value:
+          type: string

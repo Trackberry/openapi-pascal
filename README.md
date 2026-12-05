@@ -9,6 +9,42 @@ Work in progress. The design is in [CONTRACT.md](CONTRACT.md).
 - JSON, SHA-256/HMAC and Base64 are plain Pascal in `runtime/`.
 - OpenAPI 3.1 null unions, `oneOf` with discriminators, `allOf` and unknown members are handled.
 
+## Generator
+
+`generator/` is a Ruby program (standard library only, tested with Ruby 4.0) that reads an OpenAPI 3.0 or 3.1 description (JSON or YAML) and writes two units.
+
+```sh
+generator/exe/openapi-pascal --input openapi.json --output src/generated --unit-prefix Trackberry
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--input FILE` | The description, `.json`, `.yaml` or `.yml`. Only local `$ref`s are followed. |
+| `--output DIR` | Where `<Prefix>.Models.pas` and `<Prefix>.Api.pas` go. |
+| `--unit-prefix NAME` | Unit name prefix (`Trackberry` gives `Trackberry.Models`, `Trackberry.Api`, `TTrackberry<Tag>Api`). |
+| `--class-prefix T` | Prefix of the model classes (default `T`). |
+| `--header-comment TEXT` | Extra comment lines under the "generated, do not edit" header. |
+
+The output is deterministic (no timestamps, stable ordering), so CI can regenerate and `git diff --exit-code` against the committed files.
+
+What you get, in short:
+
+- **Models**: one class per schema with a property, a `Has<Prop>` flag and, for nullable properties (`type: [X, "null"]`, `nullable: true`, `oneOf: [{$ref}, {type: null}]`), a `<Prop>IsNull` flag. `FromJson`/`ToJson` round-trip, unknown members are kept in `AdditionalProperties`. Inline objects become `<Parent><Prop>` classes, inline enums stay `string` with `<Class><Prop><Value>` constants, `allOf` is flattened, arrays are `T<Item>List` (a `TObjectList`) or `TStringArray`/`TInt64Array`/... (dynamic arrays from `OpenApi.Types`) for scalars. A parent owns the objects assigned to its properties.
+- **Unions**: `oneOf`/`anyOf` of `$ref`s with a discriminator (an explicit `propertyName`/`mapping`, or a property that is a `const` or one-value enum in every member) become a base class plus one subclass per member; the base `FromJson` dispatches and keeps an unknown value as a plain base object. Any other union is a raw `TJsonNode`.
+- **API**: one class per first tag, one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
+- **Skipped**: operations with a request body that is not JSON (`multipart/form-data`) get no method and are listed in a comment at the top of the API unit.
+- Pascal is case-insensitive, so identifiers are made unique ignoring case (`Id`, `ID` become `Id`, `Id2`); reserved words and `TObject` members get a trailing underscore (`Type_`, `ClassName_`); names starting with a digit get an `N` prefix.
+
+The generated code uses the runtime in `runtime/` (`OpenApi.Json`, `OpenApi.Types`, `OpenApi.Http`, `OpenApi.Client`) and compiles with Free Pascal 3.2+ and Delphi 2009+. String arrays are `OpenApi.Types.TStringArray` (`array of string`, UnicodeString on both compilers), so non-ASCII member names and values survive on Free Pascal; the generated code never uses `TStringList`, which stores `AnsiString` there and turns characters outside the ANSI code page into `?`. Free Pascal's own `Classes` declares a different `TStringArray`: write `OpenApi.Types.TStringArray`, or put `OpenApi.Types` last in your `uses` clause.
+
+### Tests
+
+```sh
+generator/test/run
+```
+
+runs the Minitest suite with a plain Ruby install. `test_fpc_compile.rb` also compiles the generated units with Free Pascal when `fpc` and the runtime are found (`OPENAPI_PASCAL_RUNTIME=/path/to/runtime`, `FPC=/path/to/fpc`) and is skipped otherwise. `test_trackberry_spec.rb` generates the Trackberry API from a committed copy of its public description (`generator/test/fixtures/trackberry-2026-10-01.json`; set `TRACKBERRY_OPENAPI` to try another file).
+
 MIT licensed.
 
 ## Runtime

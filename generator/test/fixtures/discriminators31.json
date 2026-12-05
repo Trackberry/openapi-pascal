@@ -1,0 +1,180 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Discriminators",
+    "version": "1"
+  },
+  "paths": {
+    "/zoo": {
+      "get": {
+        "operationId": "get_zoo",
+        "tags": [
+          "Zoo"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Zoo"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Zoo": {
+        "type": "object",
+        "properties": {
+          "animals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Animal"
+            }
+          },
+          "star": {
+            "$ref": "#/components/schemas/Animal"
+          },
+          "rides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Vehicle"
+            }
+          }
+        }
+      },
+      "Animal": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "discriminator": {
+          "propertyName": "kind",
+          "mapping": {
+            "dog": "#/components/schemas/Dog",
+            "puppy": "#/components/schemas/Dog",
+            "cat": "Cat"
+          }
+        }
+      },
+      "Dog": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Animal"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "bark": {
+                "type": "boolean"
+              },
+              "owner": {
+                "$ref": "#/components/schemas/Owner"
+              }
+            }
+          }
+        ]
+      },
+      "Cat": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Animal"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "lives": {
+                "type": "integer"
+              },
+              "name": {
+                "type": "string"
+              }
+            }
+          }
+        ]
+      },
+      "Bird": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Animal"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "wingspan": {
+                "type": "number"
+              }
+            }
+          }
+        ]
+      },
+      "Owner": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Vehicle": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Car"
+          },
+          {
+            "$ref": "#/components/schemas/Bike"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "car": "#/components/schemas/Car",
+            "auto": "#/components/schemas/Car",
+            "bike": "#/components/schemas/Bike"
+          }
+        }
+      },
+      "Car": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "wheels": {
+            "type": "integer"
+          }
+        }
+      },
+      "Bike": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string"
+          },
+          "gears": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}

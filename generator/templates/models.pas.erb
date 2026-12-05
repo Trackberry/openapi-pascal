@@ -1,0 +1,56 @@
+<%= header -%>
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+unit <%= unit_name %>;
+
+interface
+
+uses
+  SysUtils, Classes, Contnrs, OpenApi.Json<%= uses_types_unit? ? ", OpenApi.Types" : "" %>;
+
+const
+  <%= version_const %> = <%= Pascal.string_expr(api_version) %>;
+<% unless enums.empty? -%>
+
+<% enums.each do |name, value| -%>
+  <%= name %> = <%= Pascal.string_expr(value, indent: 4) %>;
+<% end -%>
+<% end -%>
+
+<% unless classes.empty? && lists.empty? -%>
+type
+<% end -%>
+<% classes.each do |c| -%>
+  <%= c.name %> = class;
+<% end -%>
+<% lists.each do |l| -%>
+  <%= l.name %> = class;
+<% end -%>
+
+<% classes.each do |c| -%>
+<%= Templates.render("class_decl.pas", self, c: c) -%>
+
+<% end -%>
+<% lists.each do |l| -%>
+<%= Templates.render("list_decl.pas", self, l: l) -%>
+
+<% end -%>
+implementation
+
+<%= Templates.render("model_helpers.pas", self) -%>
+<% unless classes.none?(&:known_const) -%>
+
+const
+<% classes.select(&:known_const).each do |c| -%>
+<%= text(known_array_lines(c)) %>
+<% end -%>
+<% end -%>
+
+<% classes.each do |c| -%>
+<%= Templates.render("class_impl.pas", self, c: c) -%>
+
+<% end -%>
+<% lists.each do |l| -%>
+<%= Templates.render("list_impl.pas", self, l: l) -%>
+
+<% end -%>
+end.

@@ -1,0 +1,21 @@
+{ <%= api.name %> }
+
+constructor <%= api.name %>.Create(AClient: <%= Q::CLIENT %>);
+begin
+  inherited Create;
+  FClient := AClient;
+end;
+<% api.operations.each do |op| -%>
+
+<%= signature(api.name, op, 0, defaults: false) %>
+<% vars = local_vars(op) -%>
+<% unless vars.empty? -%>
+var
+<% vars.each do |v| -%>
+  <%= v %>
+<% end -%>
+<% end -%>
+begin
+<%= text(indent(method_body(op), 2)) %>
+end;
+<% end -%>

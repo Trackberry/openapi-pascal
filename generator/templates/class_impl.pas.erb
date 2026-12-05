@@ -1,0 +1,105 @@
+{ <%= c.name %> }
+<% c.props.each do |p| -%>
+
+<%= text(setter_lines(c, p)) %>
+<% if p.nullable? -%>
+
+<%= text(null_setter_lines(c, p)) %>
+<% end -%>
+<% end -%>
+<% if needs_destructor?(c) -%>
+
+destructor <%= c.name %>.Destroy;
+begin
+<% c.props.select { |p| p.type.owned_object? }.each do |p| -%>
+  <%= p.field %>.Free;
+<% end -%>
+<% if c.declares_additional? -%>
+  FAdditionalProperties.Free;
+<% end -%>
+  inherited Destroy;
+end;
+<% end -%>
+<% if c.declares_additional? -%>
+
+function <%= c.name %>.GetAdditionalProperties: <%= Q::NODE %>;
+begin
+  if FAdditionalProperties = nil then
+    FAdditionalProperties := <%= Q::NODE %>.NewObject;
+  Result := FAdditionalProperties;
+end;
+<% end -%>
+
+class function <%= c.name %>.FromJson(ANode: <%= Q::NODE %>): <%= c.name %>;
+<% if c.dispatching? || c.all_props.any? || c.keeps_additional? -%>
+var
+<% if c.dispatching? || c.all_props.any? -%>
+  V: <%= Q::NODE %>;
+<% end -%>
+<% if c.keeps_additional? -%>
+  I: Integer;
+<% end -%>
+<% end -%>
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:object) %>) then
+    Exit;
+<% if c.dispatching? -%>
+  V := ANode.Find(<%= Pascal.string_expr(c.union.prop) %>);
+  if (V <> nil) and (V.Kind = <%= Q.kind(:string) %>) then
+  begin
+<% c.union.members.each do |value, member| -%>
+    if V.AsString = <%= Pascal.string_expr(value, indent: 8) %> then
+    begin
+      Result := <%= member.name %>.FromJson(ANode);
+      Exit;
+    end;
+<% end -%>
+  end;
+<% end -%>
+  Result := <%= c.name %>.Create;
+  try
+<% c.all_props.each do |p| -%>
+<%= text(indent(read_lines(p), 4)) %>
+<% end -%>
+<% if c.keeps_additional? -%>
+    for I := 0 to ANode.Count - 1 do
+<% if c.known_const -%>
+      if not IsKnownMember(ANode.Names(I), <%= c.known_const %>) then
+        Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+<% else -%>
+      Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
+<% end -%>
+<% end -%>
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
+end;
+
+function <%= c.name %>.ToJson: <%= Q::NODE %>;
+<% if c.keeps_additional? -%>
+var
+  I: Integer;
+<% end -%>
+begin
+  Result := <%= Q::NODE %>.NewObject;
+<% if c.all_props.any? || c.keeps_additional? -%>
+  try
+<% c.all_props.each do |p| -%>
+<%= text(indent(write_lines(p), 4)) %>
+<% end -%>
+<% if c.keeps_additional? -%>
+    if FAdditionalProperties <> nil then
+      for I := 0 to FAdditionalProperties.Count - 1 do
+        Result.Put(FAdditionalProperties.Names(I),
+          FAdditionalProperties.Find(FAdditionalProperties.Names(I)).Clone);
+<% end -%>
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
+<% end -%>
+end;

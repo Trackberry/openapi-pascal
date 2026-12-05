@@ -1,0 +1,9 @@
+{ <%= d.name %> }
+<% d.props.each do |p| -%>
+
+procedure <%= d.name %>.<%= p.setter %>(<%= value_param(p) %>);
+begin
+  <%= p.field %> := AValue;
+  <%= p.has_field %> := True;
+end;
+<% end -%>

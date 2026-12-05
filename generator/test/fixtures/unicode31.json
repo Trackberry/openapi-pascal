@@ -1,0 +1,112 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Unicode names",
+    "version": "1"
+  },
+  "paths": {
+    "/menu": {
+      "get": {
+        "operationId": "get_menu",
+        "tags": [
+          "Menu"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Menu"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Menu": {
+        "type": "object",
+        "properties": {
+          "caf\u00e9": {
+            "type": "string"
+          },
+          "size": {
+            "type": "string",
+            "enum": [
+              "cr\u00e8me",
+              "na\u00efve",
+              "\ud83d\ude00 smile"
+            ]
+          },
+          "\u20ac": {
+            "type": "integer"
+          },
+          "\u4e2d": {
+            "type": "string"
+          },
+          "\ud83d\ude00": {
+            "type": "string"
+          },
+          "toppings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "\u20ac\u4e2d": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pastry": {
+            "$ref": "#/components/schemas/Pastry"
+          }
+        }
+      },
+      "Pastry": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/Croissant"
+          },
+          {
+            "$ref": "#/components/schemas/Strudel"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "t\u00fcp",
+          "mapping": {
+            "\u00fc": "#/components/schemas/Strudel",
+            "\u00e9\ud83d\ude00": "#/components/schemas/Croissant"
+          }
+        }
+      },
+      "Croissant": {
+        "type": "object",
+        "properties": {
+          "t\u00fcp": {
+            "type": "string"
+          },
+          "layers": {
+            "type": "integer"
+          }
+        }
+      },
+      "Strudel": {
+        "type": "object",
+        "properties": {
+          "t\u00fcp": {
+            "type": "string"
+          },
+          "apples": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  }
+}
