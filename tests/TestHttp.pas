@@ -9,9 +9,9 @@ implementation
 
 uses
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
-  OpenApi.Http.FpHttp,
+  OpenApi.Http.FpHttp, OpenApi.Hash,
 {$ENDIF}{$ENDIF}
-  SysUtils, OpenApi.Types, Classes, OpenApi.Json, OpenApi.Hash, OpenApi.Http, TestHarness;
+  SysUtils, OpenApi.Types, Classes, OpenApi.Json, OpenApi.Http, TestHarness;
 
 procedure TestHeaders;
 var
