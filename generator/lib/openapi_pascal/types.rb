@@ -27,11 +27,11 @@ module OpenApiPascal
     # Dynamic arrays are value types; everything else that is not scalar is an
     # owned object that must be freed.
     def dynamic_array?
-      %i[list_int64 list_double list_boolean].include?(kind)
+      %i[list_string list_int64 list_double list_boolean].include?(kind)
     end
 
     def owned_object?
-      %i[object list_object list_string json].include?(kind)
+      %i[object list_object json].include?(kind)
     end
 
     def json?
@@ -46,7 +46,7 @@ module OpenApiPascal
       when :boolean then "Boolean"
       when :object then klass.name
       when :list_object then list.name
-      when :list_string then Q::STRING_LIST
+      when :list_string then Q::STRING_ARRAY
       when :list_int64 then Q::INT64_ARRAY
       when :list_double then Q::DOUBLE_ARRAY
       when :list_boolean then Q::BOOLEAN_ARRAY

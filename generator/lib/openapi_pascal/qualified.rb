@@ -10,8 +10,7 @@ module OpenApiPascal
   # accept Unit.Identifier (also for dotted unit names).
   module Q
     NODE = "OpenApi.Json.TJsonNode"
-    STRING_LIST = "Classes.TStringList"
-    STRINGS = "Classes.TStrings"
+    STRING_ARRAY = "OpenApi.Types.TStringArray"
     OBJECT_LIST = "Contnrs.TObjectList"
     BYTES = "SysUtils.TBytes"
     INT64_ARRAY = "OpenApi.Types.TInt64Array"
@@ -31,7 +30,7 @@ module OpenApiPascal
 
     # Helper routines the generated units define themselves and call unqualified.
     HELPERS = %w[
-      IsKnownMember JsonToStringList StringListToJson JsonToInt64Array Int64ArrayToJson
+      IsKnownMember JsonToInt64Array Int64ArrayToJson
       JsonToDoubleArray DoubleArrayToJson JsonToBooleanArray BooleanArrayToJson
       ApiBoolToText ApiDoubleToText ApiJoinValues
     ].freeze

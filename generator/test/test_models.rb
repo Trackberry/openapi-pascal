@@ -64,7 +64,8 @@ class ModelsTest < Minitest::Test
     assert_has list, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
     assert_has @models, "function Int64ArrayToJson"
     assert_has method_impl(@models, "function Int64ArrayToJson"), "    raise;"
-    assert_has method_impl(@models, "function StringListToJson"), "    raise;"
+    refute_has @models, "StringListToJson"
+    assert_has @models, "OpenApi.Json.StringArrayToJson(FAliases)"
   end
 
   def test_formats_map_to_pascal_types
@@ -74,7 +75,7 @@ class ModelsTest < Minitest::Test
     assert_has decl, "property AgeMonths: Int64 read"
     assert_has decl, "property Vaccinated: Boolean read"
     assert_has decl, "property LuckyNumbers: OpenApi.Types.TInt64Array read"
-    assert_has decl, "property Aliases: Classes.TStringList read"
+    assert_has decl, "property Aliases: OpenApi.Types.TStringArray read"
   end
 
   def test_inline_object_property_becomes_named_class

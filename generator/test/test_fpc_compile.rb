@@ -127,7 +127,7 @@ class FpcCompileTest < Minitest::Test
             S := #{strings}.FromJson(N);
             if S.IntToStr <> 5 then Halt(2);
             if S.Classes_ <> 'c' then Halt(3);
-            if S.Tags.Count <> 2 then Halt(4);
+            if Length(S.Tags) <> 2 then Halt(4);
             if S.Stream.List.Value <> 'deep' then Halt(5);
             J := S.ToJson;
             if J.ToJson <> N.ToJson then begin Writeln(J.ToJson); Halt(6); end;
@@ -216,7 +216,7 @@ class FpcCompileTest < Minitest::Test
           if not (Z.Animals[3] is TDog) then Halt(5);
           if Z.Animals[4].ClassType <> TAnimal then Halt(6);
           if Z.Animals[0].Name <> 'Rex' then Halt(7);
-          if Z.Animals[0].Tags.Count <> 2 then Halt(8);
+          if Length(Z.Animals[0].Tags) <> 2 then Halt(8);
           if TDog(Z.Animals[0]).Owner.Name <> 'Al' then Halt(9);
           if TCat(Z.Animals[1]).Lives <> 9 then Halt(10);
           if TCat(Z.Animals[1]).Name <> 'Tom' then Halt(11);

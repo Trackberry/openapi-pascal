@@ -63,7 +63,7 @@ class QualifiedNamesTest < Minitest::Test
     models, api, = generate(fixture_spec("collisions31.json"))
     assert_has models, "  TStrings = class(TObject)"
     assert_has models, "  TStream = class(TObject)"
-    assert_has models, "FTags: Classes.TStringList;"
+    assert_has models, "FTags: OpenApi.Types.TStringArray;"
     assert_has models, "TStringsList = class(Contnrs.TObjectList)"
     assert_has api, "SysUtils.IntToStr(Id)"
   end

@@ -2,9 +2,7 @@
 
 module OpenApiPascal
   # A query or header parameter held by a generated T<Operation>Params class.
-  # Arrays (TStringList) are created by the constructor: they have no has_field
-  # or setter, and +getter+ derives "Has" from the item count.
-  ParamProp = Struct.new(:json, :loc, :type, :doc, :name, :field, :has_field, :setter, :getter, :has_name,
+  ParamProp = Struct.new(:json, :loc, :type, :doc, :name, :field, :has_field, :setter, :has_name,
                          :style, :explode, keyword_init: true)
 
   ParamsDef = Struct.new(:name, :operation, :props)
@@ -127,7 +125,7 @@ module OpenApiPascal
       nil
     end
 
-    # Scalars, and arrays of scalars (held as TStringList). nil when unsupported.
+    # Scalars, and arrays of scalars (held as TStringArray). nil when unsupported.
     def param_type(schema, ctx)
       a = @schemas.analyze(schema)
       a = @schemas.analyze(@spec.resolve(schema)) if a.kind == :ref
@@ -231,12 +229,8 @@ module OpenApiPascal
       optional.each { |p| p.name = members.claim(Naming.pascal(p.json)) }
       optional.each do |p|
         p.field = members.claim("F#{p.name}")
-        if p.type.kind == :list_string
-          p.getter = members.claim("GetHas#{p.name}")
-        else
-          p.has_field = members.claim("FHas#{p.name}")
-          p.setter = members.claim("Set#{p.name}")
-        end
+        p.has_field = members.claim("FHas#{p.name}")
+        p.setter = members.claim("Set#{p.name}")
         p.has_name = members.claim("Has#{p.name}")
       end
       operation.params_def = ParamsDef.new(klass_name, operation.name, optional)

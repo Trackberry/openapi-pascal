@@ -107,7 +107,7 @@ module OpenApiPascal
       when :string then ["#{f} := '';"]
       when :int64, :double then ["#{f} := 0;"]
       when :boolean then ["#{f} := False;"]
-      when :list_int64, :list_double, :list_boolean then ["#{f} := nil;"]
+      when :list_string, :list_int64, :list_double, :list_boolean then ["#{f} := nil;"]
       else ["#{f}.Free;", "#{f} := nil;"]
       end
     end
@@ -120,7 +120,7 @@ module OpenApiPascal
       when :boolean then "V.AsBoolean"
       when :object then "#{type.klass.name}.FromJson(V)"
       when :list_object then "#{type.list.name}.FromJson(V)"
-      when :list_string then "JsonToStringList(V)"
+      when :list_string then "OpenApi.Json.JsonToStringArray(V)"
       when :list_int64 then "JsonToInt64Array(V)"
       when :list_double then "JsonToDoubleArray(V)"
       when :list_boolean then "JsonToBooleanArray(V)"
@@ -135,7 +135,7 @@ module OpenApiPascal
       when :double then "#{Q::NODE}.NewDouble(#{field})"
       when :boolean then "#{Q::NODE}.NewBoolean(#{field})"
       when :object, :list_object then "#{field}.ToJson"
-      when :list_string then "StringListToJson(#{field})"
+      when :list_string then "OpenApi.Json.StringArrayToJson(#{field})"
       when :list_int64 then "Int64ArrayToJson(#{field})"
       when :list_double then "DoubleArrayToJson(#{field})"
       when :list_boolean then "BooleanArrayToJson(#{field})"

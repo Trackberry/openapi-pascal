@@ -10,46 +10,11 @@ begin
       Exit;
     end;
 end;
-<% { list_string: ["JsonToStringList", "StringListToJson", Q::STRING_LIST, "AsString", "NewString"],
-     list_int64: ["JsonToInt64Array", "Int64ArrayToJson", Q::INT64_ARRAY, "AsInt64", "NewInt64"],
+<% { list_int64: ["JsonToInt64Array", "Int64ArrayToJson", Q::INT64_ARRAY, "AsInt64", "NewInt64"],
      list_double: ["JsonToDoubleArray", "DoubleArrayToJson", Q::DOUBLE_ARRAY, "AsDouble", "NewDouble"],
      list_boolean: ["JsonToBooleanArray", "BooleanArrayToJson", Q::BOOLEAN_ARRAY, "AsBoolean", "NewBoolean"] }.each do |kind, (reader, writer, type, as, make)| -%>
 <% next unless helper_kinds.include?(kind) -%>
 
-<% if kind == :list_string -%>
-function <%= reader %>(ANode: <%= Q::NODE %>): <%= type %>;
-var
-  I: Integer;
-begin
-  Result := nil;
-  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
-    Exit;
-  Result := <%= Q::STRING_LIST %>.Create;
-  try
-    for I := 0 to ANode.Count - 1 do
-      Result.Add(ANode.Items(I).<%= as %>);
-  except
-    Result.Free;
-    Result := nil;
-    raise;
-  end;
-end;
-
-function <%= writer %>(AList: <%= type %>): <%= Q::NODE %>;
-var
-  I: Integer;
-begin
-  Result := <%= Q::NODE %>.NewArray;
-  try
-    for I := 0 to AList.Count - 1 do
-      Result.Add(<%= Q::NODE %>.<%= make %>(AList[I]));
-  except
-    Result.Free;
-    Result := nil;
-    raise;
-  end;
-end;
-<% else -%>
 function <%= reader %>(ANode: <%= Q::NODE %>): <%= type %>;
 var
   I: Integer;
@@ -76,5 +41,4 @@ begin
     raise;
   end;
 end;
-<% end -%>
 <% end -%>

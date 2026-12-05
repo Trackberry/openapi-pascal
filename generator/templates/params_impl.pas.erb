@@ -1,36 +1,9 @@
 { <%= d.name %> }
-<% lists = d.props.select { |p| p.type.kind == :list_string } -%>
-<% unless lists.empty? -%>
-
-constructor <%= d.name %>.Create;
-begin
-  inherited Create;
-<% lists.each do |p| -%>
-  <%= p.field %> := <%= Q::STRING_LIST %>.Create;
-<% end -%>
-end;
-
-destructor <%= d.name %>.Destroy;
-begin
-<% lists.each do |p| -%>
-  <%= p.field %>.Free;
-<% end -%>
-  inherited Destroy;
-end;
-<% end -%>
 <% d.props.each do |p| -%>
-<% if p.type.kind == :list_string -%>
-
-function <%= d.name %>.<%= p.getter %>: Boolean;
-begin
-  Result := <%= p.field %>.Count > 0;
-end;
-<% else -%>
 
 procedure <%= d.name %>.<%= p.setter %>(<%= value_param(p) %>);
 begin
   <%= p.field %> := AValue;
   <%= p.has_field %> := True;
 end;
-<% end -%>
 <% end -%>

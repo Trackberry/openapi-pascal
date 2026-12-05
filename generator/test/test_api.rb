@@ -48,7 +48,7 @@ class ApiTest < Minitest::Test
     assert_has decl, "property Limit: Int64 read FLimit write SetLimit;"
     assert_has decl, "property HasLimit: Boolean"
     assert_has decl, "property Status: string read"
-    assert_has decl, "property Tag: Classes.TStringList read FTag;"
+    assert_has decl, "property Tag: OpenApi.Types.TStringArray read FTag write SetTag;"
     assert_has decl, "property OnlyMine: Boolean read"
     assert_has decl, "property MinWeight: Double read"
     assert_has @api, "function ListPets(Params: TListPetsParams = nil): TListPetsResponse;"
@@ -137,10 +137,10 @@ class ApiTest < Minitest::Test
     assert_equal ["upload_photo"], @gen.skipped_operations.map(&:id)
   end
 
-  def test_params_class_frees_its_arrays
-    impl = method_impl(@api, "destructor TListPetsParams.Destroy")
-    assert_has impl, "FTag.Free;"
-    assert_has impl, "FColour.Free;"
+  def test_params_class_holds_arrays_by_value
+    refute_has @api, "TListPetsParams.Destroy"
+    assert_has method_impl(@api, "procedure TListPetsParams.SetTag"), "FHasTag := True;"
+    assert_has method_impl(@api, "function TDemoPetsApi.ListPets"), "LQuery.AddArray('colour', Params.Colour);"
   end
 
   def test_refs_to_parameters_responses_and_request_bodies_resolve

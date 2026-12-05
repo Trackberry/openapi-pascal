@@ -15,7 +15,9 @@ interface
 uses
   SysUtils, Classes, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, <%= models_unit %>;
 
+<% unless params_defs.empty? && apis.empty? -%>
 type
+<% end -%>
 <% params_defs.each do |d| -%>
 <%= Templates.render("params_decl.pas", self, d: d) -%>
 
@@ -39,16 +41,16 @@ begin
   Result := <%= Q::DOUBLE_TO_TEXT %>(AValue);
 end;
 
-function ApiJoinValues(AList: <%= Q::STRINGS %>; const ASeparator: string): string;
+function ApiJoinValues(const AValues: <%= Q::STRING_ARRAY %>; const ASeparator: string): string;
 var
   I: Integer;
 begin
   Result := '';
-  for I := 0 to AList.Count - 1 do
+  for I := Low(AValues) to High(AValues) do
   begin
-    if I > 0 then
+    if I > Low(AValues) then
       Result := Result + ASeparator;
-    Result := Result + AList[I];
+    Result := Result + AValues[I];
   end;
 end;
 

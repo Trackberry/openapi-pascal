@@ -16,7 +16,9 @@ const
 <% end -%>
 <% end -%>
 
+<% unless classes.empty? && lists.empty? -%>
 type
+<% end -%>
 <% classes.each do |c| -%>
   <%= c.name %> = class;
 <% end -%>
