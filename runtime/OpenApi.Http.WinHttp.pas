@@ -19,10 +19,16 @@ type
   TWinHttpTransport = class(THttpTransport)
   private
     FSession: Pointer;
+    FProxyUrl: string;
+    procedure OpenSession;
   public
     constructor Create;
     destructor Destroy; override;
     procedure Execute(Request: THttpRequest; Response: THttpResponse); override;
+    { Explicit proxy ('host:port' or 'http://host:port'), used for every request.
+      Empty (default) = the system's automatic proxy settings (WPAD, PAC, IE/system
+      settings). Set before the first request. }
+    property ProxyUrl: string read FProxyUrl write FProxyUrl;
   end;
 
 implementation
@@ -32,6 +38,12 @@ uses
 
 const
   WINHTTP_ACCESS_TYPE_DEFAULT_PROXY = 0;
+  WINHTTP_ACCESS_TYPE_NAMED_PROXY = 3;
+  WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY = 4; // Windows 8.1 and later
+  WINHTTP_OPTION_SECURE_PROTOCOLS = 84;
+  WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 = $00000800;
+  WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3 = $00002000;
+  ERROR_INVALID_PARAMETER_CODE = 87;
   WINHTTP_FLAG_SECURE = $00800000;
   WINHTTP_ADDREQ_FLAG_ADD = $20000000;
   WINHTTP_ADDREQ_FLAG_REPLACE = $80000000;
@@ -149,6 +161,42 @@ begin
     raise EHttpTransportError.CreateTransport('Invalid URL host: ' + Url, False);
 end;
 
+{ Opens the WinHTTP session: automatic proxy detection (falling back to the default
+  proxy on systems older than Windows 8.1, where that access type is rejected), or
+  the named proxy; then TLS 1.2 and 1.3 only (TLS 1.2 only when the system does not
+  know the 1.3 flag). }
+procedure TWinHttpTransport.OpenSession;
+var
+  Proxy: string;
+  Protocols: Cardinal;
+begin
+  if FProxyUrl <> '' then
+  begin
+    Proxy := FProxyUrl;
+    if Copy(Proxy, 1, 7) = 'http://' then
+      Proxy := Copy(Proxy, 8, MaxInt)
+    else if Copy(Proxy, 1, 8) = 'https://' then
+      Proxy := Copy(Proxy, 9, MaxInt);
+    while (Proxy <> '') and (Proxy[Length(Proxy)] = '/') do
+      SetLength(Proxy, Length(Proxy) - 1);
+    FSession := WinHttpOpen(nil, WINHTTP_ACCESS_TYPE_NAMED_PROXY, PWideChar(Proxy), nil, 0);
+  end
+  else
+  begin
+    FSession := WinHttpOpen(nil, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, nil, nil, 0);
+    if (FSession = nil) and (GetLastError = ERROR_INVALID_PARAMETER_CODE) then
+      FSession := WinHttpOpen(nil, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nil, nil, 0);
+  end;
+  if FSession = nil then
+    RaiseLastWinHttpError('WinHttpOpen');
+  Protocols := WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2 or WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_3;
+  if not WinHttpSetOption(FSession, WINHTTP_OPTION_SECURE_PROTOCOLS, @Protocols, SizeOf(Protocols)) then
+  begin
+    Protocols := WINHTTP_FLAG_SECURE_PROTOCOL_TLS1_2;
+    WinHttpSetOption(FSession, WINHTTP_OPTION_SECURE_PROTOCOLS, @Protocols, SizeOf(Protocols));
+  end;
+end;
+
 constructor TWinHttpTransport.Create;
 begin
   inherited Create;
@@ -172,17 +220,15 @@ var
   Status, StatusSize, Size, Avail, Got: Cardinal;
   Policy: Cardinal;
   BodyLen, BodyCap: Integer;
-  Written: TStringList;
+  Written: array of string; // UnicodeString storage (TStringList is AnsiString under FPC)
+  WrittenCount: Integer;
+  Seen: Boolean;
   Buf: array of WideChar;
-  Lines: TStringList;
+  LineStart, LineEnd: Integer;
 begin
   SplitUrl(Request.Url, Secure, Host, Port, PathAndQuery);
   if FSession = nil then
-  begin
-    FSession := WinHttpOpen(nil, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, nil, nil, 0);
-    if FSession = nil then
-      RaiseLastWinHttpError('WinHttpOpen');
-  end;
+    OpenSession;
   Connect := nil;
   Req := nil;
   try
@@ -203,14 +249,21 @@ begin
         Request.TimeoutMs, Request.TimeoutMs);
 
     // One header line per distinct name; repeated names are joined with ", ".
-    Written := TStringList.Create;
-    try
+    Written := nil;
+    WrittenCount := 0;
+    begin
       for I := 0 to Request.Headers.Count - 1 do
       begin
         Name := AsciiLowerCase(Request.Headers.Names(I));
-        if Written.IndexOf(Name) >= 0 then
+        Seen := False;
+        for J := 0 to WrittenCount - 1 do
+          if Written[J] = Name then
+            Seen := True;
+        if Seen then
           Continue;
-        Written.Add(Name);
+        SetLength(Written, WrittenCount + 1);
+        Written[WrittenCount] := Name;
+        Inc(WrittenCount);
         Combined := Request.Headers.Values(I);
         for J := I + 1 to Request.Headers.Count - 1 do
           if AsciiLowerCase(Request.Headers.Names(J)) = Name then
@@ -220,8 +273,6 @@ begin
           WINHTTP_ADDREQ_FLAG_ADD or WINHTTP_ADDREQ_FLAG_REPLACE) then
           RaiseLastWinHttpError('WinHttpAddRequestHeaders');
       end;
-    finally
-      Written.Free;
     end;
 
     if Length(Request.Body) > 0 then
@@ -254,19 +305,28 @@ begin
       begin
         Raw := PWideChar(@Buf[0]);
         Response.Headers.Clear;
-        Lines := TStringList.Create;
-        try
-          Lines.Text := Raw;
-          for I := 1 to Lines.Count - 1 do
+        // split on CRLF / LF by hand: TStringList.Text would store AnsiString under FPC.
+        // The first line is the status line.
+        LineStart := 1;
+        I := 0;
+        while LineStart <= Length(Raw) do
+        begin
+          LineEnd := LineStart;
+          while (LineEnd <= Length(Raw)) and (Raw[LineEnd] <> #13) and (Raw[LineEnd] <> #10) do
+            Inc(LineEnd);
+          HeaderLine := Copy(Raw, LineStart, LineEnd - LineStart);
+          LineStart := LineEnd + 1;
+          if (LineEnd <= Length(Raw)) and (Raw[LineEnd] = #13) and
+            (LineStart <= Length(Raw)) and (Raw[LineStart] = #10) then
+            Inc(LineStart);
+          if I > 0 then
           begin
-            HeaderLine := Lines[I];
             P := Pos(':', HeaderLine);
             if (P > 1) and (HeaderLine[1] <> ' ') and (HeaderLine[1] <> #9) then
               Response.Headers.Add(Trim(Copy(HeaderLine, 1, P - 1)),
                 Trim(Copy(HeaderLine, P + 1, MaxInt)));
           end;
-        finally
-          Lines.Free;
+          Inc(I);
         end;
       end;
     end;
