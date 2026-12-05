@@ -64,3 +64,8 @@ jobs:
 
       - name: HTTPS smoke test
         run: OPENAPI_PASCAL_HTTP_URL="$HTTPS_SMOKE_URL" ./build/RuntimeTests
+
+      # Bad certificates (expired, self-signed, wrong host name) must be rejected and
+      # a good one accepted, through the default transport (OpenSSL on Linux, WinHTTP on Windows).
+      - name: TLS certificate verification tests
+        run: OPENAPI_PASCAL_TLS_TESTS=1 ./build/RuntimeTests

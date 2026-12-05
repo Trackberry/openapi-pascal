@@ -8,6 +8,9 @@ procedure RunHttpTests;
 implementation
 
 uses
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+  OpenApi.Http.FpHttp,
+{$ENDIF}{$ENDIF}
   SysUtils, OpenApi.Json, OpenApi.Http, TestHarness;
 
 procedure TestHeaders;
@@ -129,6 +132,118 @@ begin
 end;
 {$ENDIF}
 
+{ ---- TLS verification (needs the network): OPENAPI_PASCAL_TLS_TESTS=1 ---- }
+
+function TlsTestsEnabled: Boolean;
+begin
+  Result := GetEnvironmentVariable('OPENAPI_PASCAL_TLS_TESTS') = '1';
+  if not Result then
+    Skip('OPENAPI_PASCAL_TLS_TESTS not set');
+end;
+
+{ Returns True when the request raised EHttpTransportError. }
+function TransportRejects(T: THttpTransport; const Url: string; out Msg: string): Boolean;
+var
+  Req: THttpRequest;
+  Resp: THttpResponse;
+begin
+  Req := THttpRequest.Create;
+  Resp := THttpResponse.Create;
+  try
+    Req.Method := 'GET';
+    Req.Url := Url;
+    Req.TimeoutMs := 20000;
+    Result := False;
+    Msg := '';
+    try
+      T.Execute(Req, Resp);
+    except
+      on E: EHttpTransportError do
+      begin
+        Result := True;
+        Msg := E.Message;
+      end;
+    end;
+  finally
+    Resp.Free;
+    Req.Free;
+  end;
+end;
+
+procedure CheckTlsRejected(const Url: string);
+var
+  T: THttpTransport;
+  Msg: string;
+begin
+  T := DefaultTransport;
+  try
+    Check(TransportRejects(T, Url, Msg), 'bad certificate rejected: ' + Url);
+  finally
+    T.Free;
+  end;
+end;
+
+procedure TestTlsExpired;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://expired.badssl.com/');
+end;
+
+procedure TestTlsSelfSigned;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://self-signed.badssl.com/');
+end;
+
+procedure TestTlsWrongHost;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://wrong.host.badssl.com/');
+end;
+
+procedure TestTlsValid;
+var
+  T: THttpTransport;
+  Msg: string;
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  T := DefaultTransport;
+  try
+    Check(not TransportRejects(T, 'https://badssl.com/', Msg), 'valid certificate accepted: ' + Msg);
+  finally
+    T.Free;
+  end;
+end;
+
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+procedure TestTlsFpOptions;
+var
+  T: TFpHttpTransport;
+  Msg: string;
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  // a CA file that does not exist: fail closed, never connect unverified
+  T := TFpHttpTransport.Create;
+  try
+    T.CaFile := '/nonexistent/ca.pem';
+    Check(TransportRejects(T, 'https://badssl.com/', Msg), 'missing CaFile fails closed');
+  finally
+    T.Free;
+  end;
+  // InsecureSkipVerify is the explicit opt-out
+  T := TFpHttpTransport.Create;
+  try
+    T.InsecureSkipVerify := True;
+    Check(not TransportRejects(T, 'https://self-signed.badssl.com/', Msg),
+      'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
+  finally
+    T.Free;
+  end;
+end;
+{$ENDIF}{$ENDIF}
+
 procedure RunHttpTests;
 begin
   RunTest('http headers', TestHeaders);
@@ -138,6 +253,13 @@ begin
   RunTest('fphttp connection refused', TestFpHttpConnectionRefused);
   RunTest('fphttp smoke (OPENAPI_PASCAL_HTTP_URL)', TestFpHttpSmoke);
 {$ENDIF}
+  RunTest('tls rejects expired certificate', TestTlsExpired);
+  RunTest('tls rejects self-signed certificate', TestTlsSelfSigned);
+  RunTest('tls rejects wrong host name', TestTlsWrongHost);
+  RunTest('tls accepts valid certificate', TestTlsValid);
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+  RunTest('tls fphttp options', TestTlsFpOptions);
+{$ENDIF}{$ENDIF}
 end;
 
 end.
