@@ -1,0 +1,5 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Runs every test file under generator/test with Minitest.
+Dir[File.join(__dir__, "test_*.rb")].sort.each { |file| require file }

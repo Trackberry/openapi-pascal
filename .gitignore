@@ -11,6 +11,7 @@
 __history/
 __recovery/
 lib/
+!generator/lib/
 bin/out/
 build/
 .DS_Store

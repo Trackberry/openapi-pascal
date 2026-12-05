@@ -1,0 +1,81 @@
+# frozen_string_literal: true
+
+module OpenApiPascal
+  # Low-level text helpers for emitting Pascal source.
+  module Pascal
+    module_function
+
+    # A Pascal string expression for +text+, ASCII only (non-ASCII and control
+    # characters become #nnn UTF-16 code units). Long strings are split into
+    # several literals joined with + so no source line gets near the old
+    # 1023 character limit of Delphi.
+    def string_expr(text, indent: 4, chunk: 120)
+      chars = text.to_s.chars
+      return "''" if chars.empty?
+
+      parts = chars.each_slice(chunk).map { |slice| literal(slice.join) }
+      return parts.first if parts.size == 1
+
+      pad = " " * indent
+      parts.join(" +\n#{pad}")
+    end
+
+    def literal(text)
+      tokens = []
+      buffer = +""
+      flush = lambda do
+        tokens << "'#{buffer}'" unless buffer.empty?
+        buffer = +""
+      end
+      text.each_char do |ch|
+        code = ch.ord
+        if code >= 32 && code <= 126
+          buffer << (ch == "'" ? "''" : ch)
+        else
+          flush.call
+          utf16(code).each { |unit| tokens << "##{unit}" }
+        end
+      end
+      flush.call
+      tokens.join
+    end
+
+    def utf16(code)
+      return [code] if code < 0x10000
+
+      code -= 0x10000
+      [0xD800 + (code >> 10), 0xDC00 + (code & 0x3FF)]
+    end
+
+    # One short line of ASCII for a // comment: first sentence, whitespace
+    # collapsed, markdown backticks dropped.
+    def comment_text(text, limit: 150)
+      return nil if text.nil?
+
+      flat = text.to_s.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
+      flat = flat.delete("`").gsub(/\s+/, " ").strip
+      return nil if flat.empty?
+
+      sentence = flat[/\A.*?[.!?](?=\s|\z)/] || flat
+      sentence = sentence[0, limit - 3].rstrip + "..." if sentence.length > limit
+      sentence
+    end
+
+    # Wraps a comma separated list of items over several lines.
+    def wrap_items(items, indent:, width: 100, sep: ", ")
+      lines = []
+      line = +""
+      items.each_with_index do |item, i|
+        piece = i == items.size - 1 ? item : "#{item}#{sep.rstrip}"
+        if !line.empty? && (indent + line.length + 1 + piece.length) > width
+          lines << line
+          line = +""
+        end
+        line << " " unless line.empty?
+        line << piece
+      end
+      lines << line unless line.empty?
+      lines.map { |l| (" " * indent) + l }
+    end
+  end
+end
