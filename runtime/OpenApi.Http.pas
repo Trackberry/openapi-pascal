@@ -7,7 +7,12 @@ unit OpenApi.Http;
 interface
 
 uses
-  SysUtils, Classes, OpenApi.Json;
+{$IFDEF FPC}
+  SysUtils, Classes,
+{$ELSE}
+  System.SysUtils, System.Classes,
+{$ENDIF}
+  OpenApi.Types, OpenApi.Json;
 
 type
   { Case-insensitive (ASCII) header names, several values per name allowed,
@@ -81,14 +86,13 @@ function AsciiLowerCase(const S: string): string;
 
 implementation
 
-uses
 {$IFDEF MSWINDOWS}
+uses
   OpenApi.Http.WinHttp;
 {$ELSE}
 {$IFDEF FPC}
+uses
   OpenApi.Http.FpHttp;
-{$ELSE}
-  OpenApi.Types;
 {$ENDIF}
 {$ENDIF}
 
@@ -276,7 +280,7 @@ end;
 
 constructor EHttpTransportError.CreateTransport(const Msg: string; AIsTimeout: Boolean);
 begin
-  inherited Create(Msg);
+  inherited Create(ErrorText(Msg));
   IsTimeout := AIsTimeout;
 end;
 

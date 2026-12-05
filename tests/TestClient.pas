@@ -8,7 +8,7 @@ procedure RunClientTests;
 implementation
 
 uses
-  SysUtils, Classes, Contnrs, OpenApi.Json, OpenApi.Http, OpenApi.Client, OpenApi.Types, TestHarness;
+  SysUtils, Generics.Collections, OpenApi.Json, OpenApi.Http, OpenApi.Client, OpenApi.Types, TestHarness;
 
 type
   TOutcome = class
@@ -32,8 +32,8 @@ type
   { Replays scripted outcomes; the last one repeats when the script runs out. }
   TFakeTransport = class(THttpTransport)
   public
-    Script: TObjectList;
-    Seen: TObjectList;
+    Script: TObjectList<TOutcome>;
+    Seen: TObjectList<TSeenRequest>;
     constructor Create;
     destructor Destroy; override;
     procedure AddResponse(Status: Integer; const HName, HValue, Body: string);
@@ -43,7 +43,7 @@ type
 
   TTestClient = class(TApiClientBase)
   public
-    Sleeps: TList;
+    Sleeps: TList<Integer>;
     RandomValue: Double;
     FakeNow: TDateTime;
     constructor Create(Options: TApiClientOptions; Transport: THttpTransport);
@@ -74,8 +74,8 @@ end;
 constructor TFakeTransport.Create;
 begin
   inherited Create;
-  Script := TObjectList.Create(True);
-  Seen := TObjectList.Create(True);
+  Script := TObjectList<TOutcome>.Create(True);
+  Seen := TObjectList<TSeenRequest>.Create(True);
 end;
 
 destructor TFakeTransport.Destroy;
@@ -122,7 +122,7 @@ begin
   Idx := Seen.Count - 1;
   if Idx >= Script.Count then
     Idx := Script.Count - 1;
-  O := TOutcome(Script[Idx]);
+  O := Script[Idx];
   if O.IsError then
     raise EHttpTransportError.CreateTransport('scripted failure', O.IsTimeout);
   Response.StatusCode := O.Status;
@@ -134,7 +134,7 @@ end;
 constructor TTestClient.Create(Options: TApiClientOptions; Transport: THttpTransport);
 begin
   inherited Create(Options, Transport, False);
-  Sleeps := TList.Create;
+  Sleeps := TList<Integer>.Create;
   RandomValue := 0.5;
   FakeNow := EncodeDate(1994, 11, 6) + EncodeTime(8, 49, 7, 0);
 end;
@@ -147,7 +147,7 @@ end;
 
 procedure TTestClient.Sleep(Ms: Integer);
 begin
-  Sleeps.Add(Pointer(PtrInt(Ms)));
+  Sleeps.Add(Ms);
 end;
 
 function TTestClient.Random: Double;
@@ -207,12 +207,12 @@ end;
 
 function TRig.SleepAt(I: Integer): Integer;
 begin
-  Result := Integer(PtrInt(Client.Sleeps[I]));
+  Result := Client.Sleeps[I];
 end;
 
 function TRig.Seen(I: Integer): TSeenRequest;
 begin
-  Result := TSeenRequest(Transport.Seen[I]);
+  Result := Transport.Seen[I];
 end;
 
 function IdemHeaders: THttpHeaders;
@@ -485,7 +485,7 @@ begin
       begin
         CheckEqualInt(404, E.StatusCode, 'status');
         CheckEqualInt(-1, E.RetryAfterMs, 'RetryAfterMs is -1');
-        Check(Pos('404', E.Message) > 0, 'message has the status');
+        Check(Pos('404', ErrorMessage(E)) > 0, 'message has the status');
       end;
     end;
     CheckEqualInt(1, R.Calls, 'one call');
@@ -599,7 +599,7 @@ begin
       except
         on EApiError do ;
       end;
-      CheckEqualInt(Max + 1, R.Calls, 'status failures, MaxRetries ' + IntToStr(Max));
+      CheckEqualInt(Max + 1, R.Calls, 'status failures, MaxRetries ' + Int64ToText(Max));
     finally
       R.Free;
     end;
@@ -611,7 +611,7 @@ begin
       except
         on EHttpTransportError do ;
       end;
-      CheckEqualInt(Max + 1, R.Calls, 'transport failures, MaxRetries ' + IntToStr(Max));
+      CheckEqualInt(Max + 1, R.Calls, 'transport failures, MaxRetries ' + Int64ToText(Max));
     finally
       R.Free;
     end;
@@ -734,17 +734,17 @@ end;
 procedure TestQueryBuilder;
 var
   Q: TQueryBuilder;
-  L: TStringList;
+  L: TArray<string>;
 begin
   Q := TQueryBuilder.Create;
   try
-    CheckEqualStr('', Q.ToString, 'empty');
+    CheckEqualStr('', Q.ToQueryString, 'empty');
     Q.Add('q', 'hello world');
-    CheckEqualStr('?q=hello%20world', Q.ToString, 'space is %20');
+    CheckEqualStr('?q=hello%20world', Q.ToQueryString, 'space is %20');
     Q.Add('city', 'Z' + #$00FC + 'rich');
     Q.Add('face', #$D83D#$DE00);
     Q.Add('cur', #$20AC);
-    CheckEqualStr('?q=hello%20world&city=Z%C3%BCrich&face=%F0%9F%98%80&cur=%E2%82%AC', Q.ToString,
+    CheckEqualStr('?q=hello%20world&city=Z%C3%BCrich&face=%F0%9F%98%80&cur=%E2%82%AC', Q.ToQueryString,
       'unicode as UTF-8 percent bytes');
   finally
     Q.Free;
@@ -755,26 +755,26 @@ begin
     Q.Add('keep', 'AZaz09-._~');
     Q.Add('pct', '100%');
     Q.Add('empty', '');
-    CheckEqualStr('?a%26b=c%3Dd%2Be%2Ff%3Fg%23h&keep=AZaz09-._~&pct=100%25&empty=', Q.ToString,
+    CheckEqualStr('?a%26b=c%3Dd%2Be%2Ff%3Fg%23h&keep=AZaz09-._~&pct=100%25&empty=', Q.ToQueryString,
       'reserved characters encoded, unreserved kept');
   finally
     Q.Free;
   end;
   Q := TQueryBuilder.Create;
-  L := TStringList.Create;
+  L := nil;
   try
-    L.Add('a');
-    L.Add('b c');
+    SetLength(L, 2);
+    L[0] := 'a';
+    L[1] := 'b c';
     Q.AddArray('tag', L);
-    Q.AddArray('none', TStrings(nil));
+    Q.AddArray('none', nil);
     Q.AddInt64('n', -42);
     Q.AddInt64('big', 9223372036854775807);
     Q.AddBoolean('t', True);
     Q.AddBoolean('f', False);
-    CheckEqualStr('?tag=a&tag=b%20c&n=-42&big=9223372036854775807&t=true&f=false', Q.ToString,
+    CheckEqualStr('?tag=a&tag=b%20c&n=-42&big=9223372036854775807&t=true&f=false', Q.ToQueryString,
       'arrays explode, scalars formatted');
   finally
-    L.Free;
     Q.Free;
   end;
 end;
@@ -782,10 +782,11 @@ end;
 procedure TestQueryBuilderStringArray;
 var
   Q: TQueryBuilder;
-  A: TStringArray;
+  A: TArray<string>;
 begin
   Q := TQueryBuilder.Create;
   try
+    A := nil;
     SetLength(A, 3);
     A[0] := 'a';
     A[1] := 'b c';
@@ -794,7 +795,7 @@ begin
     Q.AddArray('none', nil);
     Q.Add(#$4E2D#$6587, #$D83D#$DE00);
     CheckEqualStr('?tag=a&tag=b%20c&tag=na%C3%AFve%E4%B8%AD%F0%9F%98%80&%E4%B8%AD%E6%96%87=%F0%9F%98%80',
-      Q.ToString, 'non-ANSI array items and names survive');
+      Q.ToQueryString, 'non-ANSI array items and names survive');
   finally
     Q.Free;
   end;

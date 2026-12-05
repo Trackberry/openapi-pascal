@@ -191,18 +191,48 @@ begin
   Check(TryStrToDoubleInvariant('1e-999', V) and (V = 0), 'underflow reads as zero');
 end;
 
-procedure TestArrayTypes;
+procedure TestIsoDate;
 var
-  I: TInt64Array;
-  D: TDoubleArray;
-  B: TBooleanArray;
+  D: TDate;
 begin
-  SetLength(I, 2); I[1] := 9000000000;
-  SetLength(D, 1); D[0] := 0.5;
-  SetLength(B, 1); B[0] := True;
-  CheckEqualInt(9000000000, I[1], 'int64 array');
-  CheckEqualFloat(0.5, D[0], 'double array');
-  Check(B[0], 'boolean array');
+  Check(TryParseIsoDate('2026-02-28', D), 'plain date parses');
+  CheckEqualStr('2026-02-28', FormatIsoDate(D), 'date round trip');
+  Check(Frac(D) = 0, 'date is midnight');
+  Check(TryParseIsoDate('0001-01-01', D) and (FormatIsoDate(D) = '0001-01-01'), 'first day');
+  Check(not TryParseIsoDate('2026-02-30', D), 'February 30 rejected');
+  Check(D = 0, 'failed parse gives 0');
+  Check(not TryParseIsoDate('2026-02-28T00:00:00Z', D), 'date-time is not a date');
+  Check(not TryParseIsoDate('2026-2-28', D), 'unpadded month rejected');
+  Check(not TryParseIsoDate('20260228', D), 'basic format rejected');
+  Check(not TryParseIsoDate('', D), 'empty rejected');
+  CheckEqualStr('2026-12-31', FormatIsoDate(ParseIso8601('2026-12-31T23:59:59.999Z')), 'format drops the time');
+end;
+
+procedure TestScalarText;
+var
+  V: TArray<string>;
+begin
+  CheckEqualStr('-9000000000', Int64ToText(-9000000000), 'int64');
+  CheckEqualStr('true', BooleanToText(True), 'true');
+  CheckEqualStr('false', BooleanToText(False), 'false');
+  CheckEqualStr('0.5', DoubleToText(0.5), 'double');
+  V := nil;
+  CheckEqualStr('', JoinValues(V, ','), 'empty array joins to nothing');
+  SetLength(V, 3);
+  V[0] := 'a'; V[1] := 'b'; V[2] := 'c';
+  CheckEqualStr('a,b,c', JoinValues(V, ','), 'joined');
+  SetLength(V, 1);
+  CheckEqualStr('a', JoinValues(V, ', '), 'single item has no separator');
+end;
+
+procedure TestErrorText;
+begin
+  try
+    raise EConvertError.Create(ErrorText('caf' + #$00E9));
+  except
+    on E: EConvertError do
+      CheckEqualStr('caf', Copy(ErrorMessage(E), 1, 3), 'message text survives');
+  end;
 end;
 
 procedure RunTypesTests;
@@ -213,7 +243,9 @@ begin
   RunTest('utc now', TestUtcNow);
   RunTest('iso8601 format', TestFormatIso8601);
   RunTest('invariant floats', TestInvariantFloats);
-  RunTest('array types', TestArrayTypes);
+  RunTest('iso date', TestIsoDate);
+  RunTest('scalar text', TestScalarText);
+  RunTest('error text', TestErrorText);
 end;
 
 end.

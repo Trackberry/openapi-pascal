@@ -4,6 +4,8 @@
 # Optional: OPENAPI_PASCAL_HTTP_URL=http://host:port/path enables the HTTP smoke test;
 # OPENAPI_PASCAL_TLS_TESTS=1 enables the badssl.com certificate tests (network).
 # Built with heaptrc (-gh): the run also fails when heaptrc reports unfreed blocks.
+# Built with all messages on (-vewnh): the run also fails on any warning or hint
+# (scripts/check-fpc-output.sh).
 # The suite runs twice, the second time with the system code page forced to 1252
 # (OPENAPI_PASCAL_TEST_CP) to simulate Windows, where AnsiString would lose non-ANSI text.
 set -eu
@@ -19,7 +21,14 @@ if [ -n "$BAD" ]; then
   exit 1
 fi
 mkdir -p build/units
-"$FPC" -MDELPHIUNICODE -Sh -O1 -gh -vewn -Furuntime -Futests -FEbuild -FUbuild/units tests/RuntimeTests.dpr
+# -B rebuilds every unit, so a hint is never hidden by an up-to-date unit file.
+set +e
+"$FPC" -MDELPHIUNICODE -Sh -O1 -gh -vewnh -B -Furuntime -Futests -FEbuild -FUbuild/units tests/RuntimeTests.dpr > build/compile.log 2>&1
+code=$?
+set -e
+cat build/compile.log
+[ "$code" -eq 0 ] || exit "$code"
+sh scripts/check-fpc-output.sh build/compile.log
 
 # heaptrc prints "N unfreed memory blocks : B" at exit (on Linux even when N is 0, after a "Heap dump by heaptrc" header): only a non-zero N is a leak.
 run_suite() {

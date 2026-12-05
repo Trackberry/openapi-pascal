@@ -13,7 +13,12 @@ unit OpenApi.Http.WinHttp;
 interface
 
 uses
-  Windows, SysUtils, Classes, OpenApi.Http;
+{$IFDEF FPC}
+  Windows, SysUtils, Classes,
+{$ELSE}
+  Winapi.Windows, System.SysUtils, System.Classes,
+{$ENDIF}
+  OpenApi.Http;
 
 type
   TWinHttpTransport = class(THttpTransport)
@@ -34,7 +39,7 @@ type
 implementation
 
 uses
-  OpenApi.Json;
+  OpenApi.Types, OpenApi.Json;
 
 const
   WINHTTP_ACCESS_TYPE_DEFAULT_PROXY = 0;
@@ -100,7 +105,7 @@ var
 begin
   Code := GetLastError;
   raise EHttpTransportError.CreateTransport(
-    Format('WinHTTP %s failed (error %d)', [What, Code]), Code = ERROR_WINHTTP_TIMEOUT);
+    'WinHTTP ' + What + ' failed (error ' + Int64ToText(Code) + ')', Code = ERROR_WINHTTP_TIMEOUT);
 end;
 
 { Splits an absolute http(s) URL into host, port, path (with query) and scheme. }
@@ -144,7 +149,7 @@ begin
       raise EHttpTransportError.CreateTransport('Invalid URL host: ' + Url, False);
     Host := Copy(HostPort, 2, Q - 2);
     if Copy(HostPort, Q + 1, 1) = ':' then
-      Port := StrToIntDef(Copy(HostPort, Q + 2, MaxInt), Port);
+      Port := StrToIntDef(AnsiString(Copy(HostPort, Q + 2, MaxInt)), Port);
   end
   else
   begin
@@ -152,7 +157,7 @@ begin
     if Q > 0 then
     begin
       Host := Copy(HostPort, 1, Q - 1);
-      Port := StrToIntDef(Copy(HostPort, Q + 1, MaxInt), Port);
+      Port := StrToIntDef(AnsiString(Copy(HostPort, Q + 1, MaxInt)), Port);
     end
     else
       Host := HostPort;
