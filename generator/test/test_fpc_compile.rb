@@ -263,8 +263,8 @@ class FpcCompileTest < Minitest::Test
   end
 
   def test_trackberry_spec_compiles
-    path = TrackberrySpecPath.value
-    skip "Trackberry spec not found" unless File.exist?(path)
+    path = TRACKBERRY_SPEC
+    assert File.exist?(path), "Trackberry spec not found at #{path}"
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")
       OpenApiPascal::Generator.new(OpenApiPascal::Spec.load_file(path), unit_prefix: "Trackberry").write(gen_dir)
@@ -283,12 +283,6 @@ class FpcCompileTest < Minitest::Test
         end.
       PAS
       assert_equal '{"id":"shp_1","vessel_tracking":null,"extra":1}', compile_and_run(dir, program, [gen_dir]).strip
-    end
-  end
-
-  module TrackberrySpecPath
-    def self.value
-      ENV.fetch("TRACKBERRY_OPENAPI", "/Users/edouard/code/trackberry-delphi/openapi/openapi.json")
     end
   end
 end

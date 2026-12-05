@@ -88,13 +88,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q fpc
 
-      # A large real-world 3.1 description (OpenAPI 3.1 null unions, oneOf with
-      # discriminators, allOf), generated and compiled by the tests below.
-      - name: Fetch a real-world description
-        run: curl -fsS https://trackberry.com/api/v1/openapi.json -o "$RUNNER_TEMP/trackberry.json"
-
       - name: Generator tests, including Free Pascal compiles of the output
         env:
           OPENAPI_PASCAL_RUNTIME: ${{ github.workspace }}/runtime
-          TRACKBERRY_OPENAPI: ${{ runner.temp }}/trackberry.json
         run: generator/test/run

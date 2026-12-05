@@ -43,7 +43,7 @@ The generated code uses the runtime in `runtime/` (`OpenApi.Json`, `OpenApi.Type
 generator/test/run
 ```
 
-runs the Minitest suite with a plain Ruby install. `test_fpc_compile.rb` also compiles the generated units with Free Pascal when `fpc` and the runtime are found (`OPENAPI_PASCAL_RUNTIME=/path/to/runtime`, `FPC=/path/to/fpc`) and is skipped otherwise. `test_trackberry_spec.rb` generates the Trackberry API from `TRACKBERRY_OPENAPI` (default: a sibling checkout) and is skipped when the file is missing.
+runs the Minitest suite with a plain Ruby install. `test_fpc_compile.rb` also compiles the generated units with Free Pascal when `fpc` and the runtime are found (`OPENAPI_PASCAL_RUNTIME=/path/to/runtime`, `FPC=/path/to/fpc`) and is skipped otherwise. `test_trackberry_spec.rb` generates the Trackberry API from a committed copy of its public description (`generator/test/fixtures/trackberry-2026-10-01.json`; set `TRACKBERRY_OPENAPI` to try another file).
 
 MIT licensed.
 

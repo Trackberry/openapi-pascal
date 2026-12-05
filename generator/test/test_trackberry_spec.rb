@@ -2,14 +2,14 @@
 
 require_relative "test_helper"
 
-# Generates the real Trackberry spec when it is available (it lives in another repository).
+# Generates the real Trackberry spec (committed under fixtures/; TRACKBERRY_OPENAPI overrides).
 class TrackberrySpecTest < Minitest::Test
   include TestHelper
 
-  SPEC_PATH = ENV.fetch("TRACKBERRY_OPENAPI", "/Users/edouard/code/trackberry-delphi/openapi/openapi.json")
+  SPEC_PATH = TestHelper::TRACKBERRY_SPEC
 
   def setup
-    skip "Trackberry spec not found at #{SPEC_PATH} (set TRACKBERRY_OPENAPI)" unless File.exist?(SPEC_PATH)
+    assert File.exist?(SPEC_PATH), "Trackberry spec not found at #{SPEC_PATH}"
     @spec = OpenApiPascal::Spec.load_file(SPEC_PATH)
     @models, @api, @gen = generate(@spec, unit_prefix: "Trackberry")
   end

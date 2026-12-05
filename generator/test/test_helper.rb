@@ -16,6 +16,11 @@ module TestHelper
 
   FIXTURES = File.expand_path("fixtures", __dir__)
 
+  # Trackberry's public API description (version 2026-10-01), committed so the tests need no network:
+  # a large real-world 3.1 document with null unions, oneOf with discriminators and allOf.
+  # TRACKBERRY_OPENAPI points the tests at another copy (for example a newer one).
+  TRACKBERRY_SPEC = ENV.fetch("TRACKBERRY_OPENAPI", File.join(FIXTURES, "trackberry-2026-10-01.json"))
+
   def fixture_spec(name)
     OpenApiPascal::Spec.load_file(File.join(FIXTURES, name))
   end
