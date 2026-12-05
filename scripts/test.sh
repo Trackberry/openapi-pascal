@@ -1,7 +1,11 @@
 #!/bin/sh
 # Compiles the runtime test suite with Free Pascal and runs it.
 # Exits non-zero when compilation fails or any assertion fails.
-# Optional: OPENAPI_PASCAL_HTTP_URL=http://host:port/path enables the HTTP smoke test.
+# Optional: OPENAPI_PASCAL_HTTP_URL=http://host:port/path enables the HTTP smoke test;
+# OPENAPI_PASCAL_TLS_TESTS=1 enables the badssl.com certificate tests (network).
+# Built with heaptrc (-gh): the run also fails when heaptrc reports unfreed blocks.
+# The suite runs twice, the second time with the system code page forced to 1252
+# (OPENAPI_PASCAL_TEST_CP) to simulate Windows, where AnsiString would lose non-ANSI text.
 set -eu
 cd "$(dirname "$0")/.."
 FPC="${FPC:-$(command -v fpc || echo /opt/homebrew/bin/fpc)}"
@@ -15,5 +19,25 @@ if [ -n "$BAD" ]; then
   exit 1
 fi
 mkdir -p build/units
-"$FPC" -MDELPHIUNICODE -Sh -O1 -vewn -Furuntime -Futests -FEbuild -FUbuild/units tests/RuntimeTests.dpr
-exec build/RuntimeTests
+"$FPC" -MDELPHIUNICODE -Sh -O1 -gh -vewn -Furuntime -Futests -FEbuild -FUbuild/units tests/RuntimeTests.dpr
+
+# heaptrc prints "N unfreed memory blocks : B" (and a dump) at exit only when something leaked
+run_suite() {
+  label="$1"
+  out="build/test-output-$label.log"
+  set +e
+  build/RuntimeTests > "$out" 2>&1
+  code=$?
+  set -e
+  cat "$out"
+  if grep -q 'unfreed memory blocks' "$out" || grep -q 'Heap dump by heaptrc' "$out"; then
+    echo "heaptrc reported leaked memory in the $label run" >&2
+    code=1
+  fi
+  return $code
+}
+
+status=0
+run_suite default || status=1
+OPENAPI_PASCAL_TEST_CP=1252 run_suite cp1252 || status=1
+exit $status
