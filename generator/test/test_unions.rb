@@ -29,8 +29,8 @@ class UnionsTest < Minitest::Test
   end
 
   def test_lists_of_union_hold_the_base_class
-    assert_has @models, "property Shapes: TCircleOrSquareList read"
-    assert_has class_decl(@models, "TCircleOrSquareList"), "Items[AIndex: Integer]: TCircleOrSquare"
+    assert_has @models, "property Shapes: TObjectList<TCircleOrSquare> read"
+    assert_has @models, "function CircleOrSquareListFromJson(ANode: OpenApi.Json.TJsonNode): TObjectList<TCircleOrSquare>;"
   end
 
   def test_base_classes_are_declared_before_subclasses
@@ -69,7 +69,7 @@ class UnionsTest < Minitest::Test
 
   def test_recursive_schemas_compile_shape
     decl = class_decl(@models, "TNode")
-    assert_has decl, "property Children: TNodeList read"
+    assert_has decl, "property Children: TObjectList<TNode> read"
     assert_has decl, "property Parent: TNode read"
     assert_has decl, "property ParentIsNull: Boolean"
     assert_has @models, "  TNode = class;\n"

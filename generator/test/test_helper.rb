@@ -46,6 +46,8 @@ module TestHelper
   end
 
   def method_impl(source, header)
-    source[/^#{Regexp.escape(header)}.*?^end;/m] or flunk("no implementation of #{header}")
+    # the implementation, not an interface declaration of the same name: it is followed by var/begin
+    source[/^#{Regexp.escape(header)}[^\n]*\n(?: {2,}[^\n]*\n)*(?:var|begin|const)\n.*?^end;/m] or
+      flunk("no implementation of #{header}")
   end
 end

@@ -27,10 +27,22 @@ class PascalTest < Minitest::Test
     assert_equal text, expr.scan(/'(x+)'/).flatten.join
   end
 
-  def test_comment_text_is_one_ascii_sentence
-    assert_equal "The company's name.", Pascal.comment_text("The company's name. More text here.")
-    assert_equal "Caf", Pascal.comment_text("Café"[0, 3])
-    assert_nil Pascal.comment_text("   ")
-    assert Pascal.comment_text("word " * 100).length <= 150
+  def test_doc_text_is_one_line_of_ascii
+    assert_equal "The company's name. More text here.", Pascal.doc_text("The  company's name.\n\nMore `text` here.")
+    assert_equal "Cafe", Pascal.doc_text("Caf\u00e9")
+    assert_nil Pascal.doc_text("   ")
+    assert_nil Pascal.doc_text(nil)
+    assert Pascal.doc_text("word " * 1000).length <= 1500
+    assert_equal "The company's name.", Pascal.first_sentence("The company's name. More text here.")
+  end
+
+  def test_xml_doc_escapes_and_wraps
+    assert_equal ["  /// <summary>A &amp; B &lt;c&gt;</summary>"], Pascal.xml_doc(2, summary: "A & B <c>")
+    lines = Pascal.xml_doc(4, summary: "word " * 40, params: [["Id", "The id"], ["Skipped", nil]])
+    assert_equal "    /// <summary>", lines.first
+    assert_equal "    /// </summary>", lines[lines.index { |l| l.include?("word") } + lines.count { |l| l.include?("word") }]
+    assert lines.all? { |l| l.length <= 100 }
+    assert_equal '    /// <param name="Id">The id</param>', lines.last
+    assert_empty Pascal.xml_doc(4)
   end
 end

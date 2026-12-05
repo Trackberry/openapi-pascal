@@ -1,0 +1,77 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Modern", "version": "1" },
+  "paths": {
+    "/shipments": {
+      "get": {
+        "operationId": "list_shipments",
+        "tags": ["Shipments"],
+        "summary": "List the shipments.",
+        "parameters": [
+          { "name": "since", "in": "query", "required": true, "schema": { "type": "string", "format": "date-time" } },
+          { "name": "status", "in": "query", "schema": { "$ref": "#/components/schemas/ShipmentStatus" } },
+          { "name": "modes", "in": "query", "schema": { "type": "array", "items": { "type": "string", "enum": ["sea", "air"] } } },
+          { "name": "day", "in": "query", "schema": { "type": "string", "format": "date" } }
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Shipment" } } } }
+          }
+        }
+      },
+      "put": {
+        "operationId": "replace_shipments",
+        "tags": ["Shipments"],
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "type": "array", "items": { "$ref": "#/components/schemas/Shipment" } } } }
+        },
+        "responses": { "204": { "description": "ok" } }
+      }
+    },
+    "/shipments/{status}": {
+      "get": {
+        "operationId": "get_by_status",
+        "tags": ["Shipments"],
+        "parameters": [
+          { "name": "status", "in": "path", "required": true, "schema": { "$ref": "#/components/schemas/ShipmentStatus" } }
+        ],
+        "responses": { "204": { "description": "ok" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ShipmentStatus": {
+        "type": "string",
+        "description": "Where a shipment is.",
+        "enum": ["in_transit", "arrived", "delayed"]
+      },
+      "Leg": {
+        "type": "object",
+        "properties": {
+          "origin": { "type": "string" },
+          "state": { "type": "string", "enum": ["planned", "done"] }
+        }
+      },
+      "Shipment": {
+        "type": "object",
+        "description": "A shipment with its legs.",
+        "properties": {
+          "id": { "type": "string" },
+          "status": { "$ref": "#/components/schemas/ShipmentStatus" },
+          "mode": { "type": ["string", "null"], "enum": ["sea", "air", null] },
+          "created_at": { "type": "string", "format": "date-time", "description": "When the shipment was created." },
+          "arrived_at": { "type": ["string", "null"], "format": "date-time" },
+          "delivery_date": { "type": "string", "format": "date" },
+          "legs": { "type": "array", "items": { "$ref": "#/components/schemas/Leg" } },
+          "tags": { "type": "array", "items": { "type": "string" } },
+          "counts": { "type": "array", "items": { "type": "integer" } },
+          "weights": { "type": "array", "items": { "type": "number" } },
+          "flags": { "type": "array", "items": { "type": "boolean" } }
+        }
+      }
+    }
+  }
+}

@@ -21,10 +21,11 @@ class ModelsTest < Minitest::Test
     assert_has @models, "DemoApiVersion = '1.2.3';"
   end
 
-  def test_uses_only_short_rtl_names
+  def test_uses_clause_picks_scoped_names_on_delphi_and_short_names_on_fpc
     uses = @models[/^uses\n(.*?);/m, 1]
-    assert_equal "SysUtils, Classes, Contnrs, OpenApi.Json, OpenApi.Types", uses.strip
-    refute_match(/System\./, @models)
+    assert_equal "{$IFDEF FPC}\n  Generics.Collections,\n{$ELSE}\n  System.Generics.Collections,\n{$ENDIF}\n  " \
+                 "OpenApi.Types, OpenApi.Json", uses.strip
+    refute_match(/SysUtils|Classes|Contnrs/, @models)
   end
 
   def test_one_class_per_schema_with_class_prefix
@@ -35,7 +36,8 @@ class ModelsTest < Minitest::Test
   def test_custom_class_prefix
     models, = generate(fixture_spec("mini30.yaml"), class_prefix: "TTb")
     assert_has models, "  TTbNewPet = class(TObject)"
-    assert_has models, "TTbNewPetToysList"
+    assert_has models, "property Toys: TObjectList<TTbNewPetToys> read"
+    assert_has models, "function NewPetToysListFromJson(ANode: OpenApi.Json.TJsonNode): TObjectList<TTbNewPetToys>;"
   end
 
   def test_property_has_flag_and_setter
@@ -60,22 +62,22 @@ class ModelsTest < Minitest::Test
     to = method_impl(@models, "function TNewPet.ToJson")
     assert_has to, "  try\n"
     assert_has to, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
-    list = method_impl(@models, "function TPetList.ToJson")
+    list = method_impl(@models, "function PetListToJson")
     assert_has list, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
-    assert_has @models, "function Int64ArrayToJson"
-    assert_has method_impl(@models, "function Int64ArrayToJson"), "    raise;"
+    assert_has to, "OpenApi.Json.Int64ArrayToJson(FLuckyNumbers)"
     refute_has @models, "StringListToJson"
     assert_has @models, "OpenApi.Json.StringArrayToJson(FAliases)"
   end
 
   def test_formats_map_to_pascal_types
     decl = class_decl(@models, "TNewPet")
-    assert_has decl, "property BirthDate: string read"
+    assert_has decl, "property BirthDate: TDate read"
+    assert_has decl, "property BirthDateText: string read"
     assert_has decl, "property Weight: Double read"
     assert_has decl, "property AgeMonths: Int64 read"
     assert_has decl, "property Vaccinated: Boolean read"
-    assert_has decl, "property LuckyNumbers: OpenApi.Types.TInt64Array read"
-    assert_has decl, "property Aliases: OpenApi.Types.TStringArray read"
+    assert_has decl, "property LuckyNumbers: TArray<Int64> read"
+    assert_has decl, "property Aliases: TArray<string> read"
   end
 
   def test_inline_object_property_becomes_named_class
@@ -86,20 +88,97 @@ class ModelsTest < Minitest::Test
   end
 
   def test_inline_array_items_become_named_class_and_list
-    assert_has class_decl(@models, "TNewPet"), "property Toys: TNewPetToysList read"
+    assert_has class_decl(@models, "TNewPet"), "property Toys: TObjectList<TNewPetToys> read"
     assert_has @models, "  TNewPetToys = class(TObject)"
-    list = class_decl(@models, "TNewPetToysList")
-    assert_has list, "class(Contnrs.TObjectList)"
-    assert_has list, "property Items[AIndex: Integer]: TNewPetToys read GetItem; default;"
-    assert_has list, "function Add(AItem: TNewPetToys): Integer; reintroduce;"
+    from = method_impl(@models, "function NewPetToysListFromJson")
+    assert_has from, "Result := TObjectList<TNewPetToys>.Create(True);"
+    assert_has from, "Result.Add(TNewPetToys.FromJson(ANode.Items(I)));"
+    assert_has method_impl(@models, "function NewPetToysListToJson"), "Result.Add(AList[I].ToJson);"
+    refute_has @models, "TNewPetToysList = class"
   end
 
-  def test_inline_enum_constants_are_named_class_prop_value
-    assert_has @models, "NewPetStatusAvailable = 'available';"
-    assert_has @models, "NewPetStatusOnHold = 'on-hold';"
-    assert_has @models, "NewPetToysColourRed = 'red';"
-    assert_has @models, "ColourGreen = 'green';"
-    assert_has class_decl(@models, "TNewPet"), "property Status: string read"
+  def test_string_enums_become_enumerated_types_with_an_unknown_member_first
+    assert_has @models, "  TNewPetStatus = (npsUnknown, npsAvailable, npsSold, npsOnHold);\n"
+    assert_has @models, "  TColour = (coUnknown, coRed, coGreen);\n"
+    decl = class_decl(@models, "TNewPet")
+    assert_has decl, "property Status: TNewPetStatus read FStatus write SetStatus;"
+    assert_has decl, "property StatusText: string read FStatusText write SetStatusText;"
+    assert_has @models, "NewPetStatusTexts: array[TNewPetStatus] of string = (\n    '', 'available', 'sold', 'on-hold');"
+    assert_has @models, "function NewPetStatusToText(AValue: TNewPetStatus): string;"
+    assert_has @models, "function NewPetStatusFromText(const AText: string): TNewPetStatus;"
+    refute_has @models, "NewPetStatusAvailable"
+  end
+
+  def test_an_equal_enumeration_elsewhere_shares_the_type
+    # the inline colour of the toys equals the component schema Colour
+    assert_has class_decl(@models, "TNewPetToys"), "property Colour: TColour read"
+    refute_has @models, "TNewPetToysColour"
+    # allOf copies the status property into TPet
+    assert_has class_decl(@models, "TPet"), "property Status: TNewPetStatus read"
+  end
+
+  def test_enum_text_keeps_unknown_values_and_the_raw_json_value
+    from = method_impl(@models, "class function TNewPet.FromJson")
+    assert_has from, "Result.StatusText := V.AsString;"
+    to = method_impl(@models, "function TNewPet.ToJson")
+    assert_has to, "Result.Put('status', OpenApi.Json.TJsonNode.NewString(FStatusText))"
+    assert_has method_impl(@models, "procedure TNewPet.SetStatus"), "FStatusText := NewPetStatusToText(AValue);"
+    assert_has method_impl(@models, "procedure TNewPet.SetStatusText"), "FStatus := NewPetStatusFromText(AValue);"
+  end
+
+  def test_dates_keep_their_text_and_a_validity_flag
+    decl = class_decl(@models, "TNewPet")
+    assert_has decl, "property BirthDateIsValid: Boolean read FBirthDateIsValid;"
+    assert_has method_impl(@models, "procedure TNewPet.SetBirthDate"), "FBirthDateText := OpenApi.Types.FormatIsoDate(AValue);"
+    assert_has method_impl(@models, "procedure TNewPet.SetBirthDateText"),
+               "FBirthDateIsValid := OpenApi.Types.TryParseIsoDate(AValue, FBirthDate);"
+    assert_has method_impl(@models, "function TNewPet.ToJson"), "NewString(FBirthDateText)"
+  end
+
+  def test_date_times_are_tdatetime_with_text
+    spec = doc_with("Holder" => { "type" => "object", "properties" => {
+      "created_at" => { "type" => "string", "format" => "date-time", "nullable" => true },
+      "when" => { "type" => "array", "items" => { "type" => "string", "format" => "date-time" } }
+    } })
+    models, = generate(spec)
+    decl = class_decl(models, "THolder")
+    assert_has decl, "property CreatedAt: TDateTime read FCreatedAt write SetCreatedAt;"
+    assert_has decl, "property CreatedAtText: string read FCreatedAtText write SetCreatedAtText;"
+    assert_has decl, "property CreatedAtIsValid: Boolean read FCreatedAtIsValid;"
+    assert_has decl, "property CreatedAtIsNull: Boolean"
+    assert_has decl, "property When: TArray<string> read"
+    assert_has method_impl(models, "procedure THolder.SetCreatedAtText"),
+               "FCreatedAtIsValid := OpenApi.Types.TryParseIso8601(AValue, FCreatedAt);"
+    null = method_impl(models, "procedure THolder.SetCreatedAtIsNull")
+    assert_has null, "FCreatedAt := 0;"
+    assert_has null, "FCreatedAtText := '';"
+    assert_has null, "FCreatedAtIsValid := False;"
+  end
+
+  def test_nullable_enums_keep_is_null
+    spec = doc_with("Holder" => { "type" => "object", "properties" => {
+      "kind" => { "type" => ["string", "null"], "enum" => %w[a b] }
+    } })
+    models, = generate(spec)
+    decl = class_decl(models, "THolder")
+    assert_has decl, "property Kind: THolderKind read"
+    assert_has decl, "property KindIsNull: Boolean"
+    assert_has method_impl(models, "procedure THolder.SetKindIsNull"), "FKind := hkUnknown;"
+    assert_has method_impl(models, "procedure THolder.SetKind"), "FKindIsNull := False;"
+  end
+
+  def test_enum_prefixes_do_not_collide
+    spec = doc_with("Holder" => { "type" => "object", "properties" => {
+      "shipment_status" => { "type" => "string", "enum" => %w[a b] },
+      "shipment_state" => { "type" => "string", "enum" => %w[a c] },
+      "stage" => { "type" => "string", "enum" => %w[unknown x] }
+    } })
+    models, = generate(spec)
+    names = models.scan(/^  (T\w+) = \((.*?)\);$/).to_h
+    assert_equal 3, names.size
+    members = names.values.flat_map { |list| list.split(", ") }.map(&:downcase)
+    assert_equal members.uniq, members
+    assert_has models, "THolderStage = (hsUnknown, hsUnknown2, hsX);"
   end
 
   def test_all_of_is_flattened_with_merged_properties
@@ -114,7 +193,7 @@ class ModelsTest < Minitest::Test
     decl = class_decl(@models, "TNewPet")
     assert_has decl, "property AdditionalProperties: OpenApi.Json.TJsonNode read GetAdditionalProperties;"
     from = method_impl(@models, "class function TNewPet.FromJson")
-    assert_has from, "if not IsKnownMember(ANode.Names(I), NewPetMembers) then"
+    assert_has from, "if not OpenApi.Json.IsKnownMember(ANode.Names(I), NewPetMembers) then"
     assert_has from, "Result.AdditionalProperties.Put("
     assert_has @models, "NewPetMembers: array[0..13] of string = ("
   end
@@ -137,7 +216,7 @@ class ModelsTest < Minitest::Test
   end
 
   def test_generated_model_code_is_dialect_clean
-    refute_match(/\bgeneric\b|\breference to\b|\bfor \w+ in\b|<T>|\bhelper\b/, @models)
+    refute_match(/\bgeneric\b|\breference to\b|\bfor \w+ in\b|<T>|\bhelper\b|\bspecialize\b/, @models)
     refute_match(/^\s+var \w+/, @models)
   end
 

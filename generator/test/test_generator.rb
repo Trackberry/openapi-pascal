@@ -48,7 +48,7 @@ class GeneratorTest < Minitest::Test
     } })
     models, = generate(spec)
     assert_operator models.lines.map(&:length).max, :<, 300
-    assert_equal "a" * 3000, models[/^  HolderKindA\w* = (.*?);\n/m, 1].scan(/'(a+)'/).join
+    assert_equal "a" * 3000, models[/^  HolderKindTexts: array\[THolderKind\] of string = \((.*?)\);\n/m, 1].scan(/'(a+)'/).join
   end
 
   def test_unicode_enum_values_stay_ascii
@@ -128,7 +128,10 @@ class GeneratorTest < Minitest::Test
   def test_generated_code_avoids_forbidden_constructs
     models, api, = generate(fixture_spec("unions31.json"))
     [models, api].each do |source|
-      refute_match(/System\.|\bgeneric\b|\bspecialize\b|\bprocedure\(|\breference to\b|\bhelper for\b|\[weak\]/, source)
+      # the only System.* names are the scoped RTL units of the uses clause
+      code = source.sub(/^uses\n.*?;\n/m, "")
+      refute_match(/System\.|\bgeneric\b|\bspecialize\b|\bprocedure\(|\breference to\b|\bhelper for\b|\[weak\]/, code)
+      refute_match(/\bfunction\(|\bvar \w+ :=|\[[A-Za-z]+\]\s*$/, code)
     end
   end
 end
