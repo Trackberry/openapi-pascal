@@ -8,7 +8,7 @@ procedure RunTypesTests;
 implementation
 
 uses
-  SysUtils, DateUtils, OpenApi.Types, TestHarness;
+  SysUtils, DateUtils, Math, OpenApi.Types, TestHarness;
 
 function Utc(Y, Mo, D, H, Mi, S, Ms: Word): TDateTime;
 begin
@@ -87,35 +87,86 @@ begin
     FormatIso8601(ParseIso8601('2024-03-05T10:20:30.5Z')), 'parse then format');
 end;
 
+{ Exact doubles are built with the C runtime, not with Pascal literals: the
+  compiler's own literal reader is not correctly rounded on every target. }
+function Dbl(const S: string): Double;
+begin
+  Result := StrToDoubleInvariant(S);
+end;
+
+procedure CheckShortest(const Text, Msg: string);
+var
+  V: Double;
+begin
+  V := Dbl(Text);
+  CheckEqualStr(Text, FormatDoubleInvariant(V), Msg + ' written');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, Msg + ' round trip');
+end;
+
 procedure TestInvariantFloats;
 var
   V: Double;
 begin
   CheckEqualStr('1.5', FormatDoubleInvariant(1.5), '1.5');
-  CheckEqualStr('0.1', FormatDoubleInvariant(0.1), '0.1');
+  CheckEqualStr('0.1', FormatDoubleInvariant(Dbl('0.1')), '0.1');
   CheckEqualStr('-3', FormatDoubleInvariant(-3.0), 'integer value');
   V := 1;
   V := V / 3;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, 'one third round trip');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'one third round trip');
   CheckEqualStr('0.3333333333333333', FormatDoubleInvariant(V), 'one third shortest form');
   V := 2;
   V := V / 3;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, 'two thirds round trip');
-  V := 9007199254740993.0;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, '2^53 + 1 round trip');
-  V := 1.7976931348623157E308;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, 'max double round trip');
-  V := 5E-324;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, 'min denormal round trip');
-  V := 0.1;
-  V := V + 0.2;
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(V)) = V, '0.1 + 0.2 round trip');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'two thirds round trip');
+  V := Dbl('9007199254740993');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, '2^53 + 1 round trip');
+  V := Dbl('1.7976931348623157E308');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'max double round trip');
+  CheckEqualStr('1.7976931348623157E+308', FormatDoubleInvariant(V), 'max double text');
+  V := Dbl('5E-324');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'min denormal round trip');
+  CheckEqualStr('5E-324', FormatDoubleInvariant(V), 'min denormal text');
+  V := Dbl('0.1') + Dbl('0.2');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, '0.1 + 0.2 round trip');
   CheckEqualStr('0.30000000000000004', FormatDoubleInvariant(V), '0.1 + 0.2 shortest form');
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(1E300)) = 1E300, 'large round trip');
-  Check(StrToDoubleInvariant(FormatDoubleInvariant(1E-300)) = 1E-300, 'small round trip');
-  CheckEqualFloat(1234.5, StrToDoubleInvariant('1234.5'), 'parse with a dot');
-  Check(not TryStrToDoubleInvariant('1,5', V) or (V <> 1.5), 'comma is not a decimal separator');
+  V := Dbl('1E300');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'large round trip');
+  CheckEqualStr('1E+300', FormatDoubleInvariant(V), '1e300 text');
+  V := Dbl('1E-300');
+  Check(Dbl(FormatDoubleInvariant(V)) = V, 'small round trip');
+  CheckEqualStr('1E-300', FormatDoubleInvariant(V), '1e-300 text');
+  CheckEqualStr('123456789012345680', FormatDoubleInvariant(Dbl('123456789012345678')),
+    '18 digit integer shortest form');
+  Check(Dbl('123456789012345678') = Dbl('123456789012345680'), '18 digit integer parses to nearest double');
+  // common prices come back exactly as written
+  CheckShortest('12.34', 'price 12.34');
+  CheckShortest('9.99', 'price 9.99');
+  CheckShortest('0.07', 'price 0.07');
+  CheckShortest('1234567.89', 'price 1234567.89');
+  // negative zero keeps its sign: '-0' (valid JSON, reads back as -0.0)
+  V := -1;
+  V := V * 0;
+  CheckEqualStr('-0', FormatDoubleInvariant(V), 'negative zero');
+  CheckEqualStr('0', FormatDoubleInvariant(0), 'positive zero');
+  Check(Dbl('-0') = 0, '-0 parses');
+  CheckEqualStr('NaN', FormatDoubleInvariant(NaN), 'NaN');
+  CheckEqualStr('-Infinity', FormatDoubleInvariant(NegInfinity), '-Infinity');
+  CheckEqualFloat(1234.5, Dbl('1234.5'), 'parse with a dot');
+  CheckEqualFloat(0.0001, Dbl('0.1e-3'), 'parse exponent form');
+  Check(not TryStrToDoubleInvariant('1,5', V), 'comma is not a decimal separator');
   Check(not TryStrToDoubleInvariant('abc', V), 'garbage rejected');
+  Check(not TryStrToDoubleInvariant('', V), 'empty rejected');
+  Check(not TryStrToDoubleInvariant('0x10', V), 'hex rejected');
+  Check(not TryStrToDoubleInvariant('inf', V), 'inf rejected');
+  Check(not TryStrToDoubleInvariant('nan', V), 'nan rejected');
+  Check(not TryStrToDoubleInvariant('Infinity', V), 'Infinity rejected');
+  Check(not TryStrToDoubleInvariant('+1', V), 'leading plus rejected');
+  Check(not TryStrToDoubleInvariant('.5', V), 'bare fraction rejected');
+  Check(not TryStrToDoubleInvariant('1.', V), 'trailing dot rejected');
+  Check(not TryStrToDoubleInvariant('01', V), 'leading zero rejected');
+  Check(not TryStrToDoubleInvariant(' 1', V), 'leading space rejected');
+  Check(not TryStrToDoubleInvariant('1e', V), 'empty exponent rejected');
+  Check(not TryStrToDoubleInvariant('1e999', V), 'overflow rejected');
+  Check(TryStrToDoubleInvariant('1e-999', V) and (V = 0), 'underflow reads as zero');
 end;
 
 procedure TestArrayTypes;

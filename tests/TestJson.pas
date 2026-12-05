@@ -8,7 +8,7 @@ procedure RunJsonTests;
 implementation
 
 uses
-  SysUtils, OpenApi.Json, TestHarness;
+  SysUtils, OpenApi.Json, OpenApi.Types, TestHarness;
 
 const
   // non-ASCII characters are built from code points so the sources stay ASCII
@@ -259,10 +259,10 @@ var
   N: TJsonNode;
   Third: Double;
 begin
-  N := TJsonNode.NewDouble(0.1);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('0.1'));
   CheckEqualStr('0.1', N.NumberText, '0.1 uses a dot');
   N.Free;
-  N := TJsonNode.NewDouble(-2.25);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('-2.25'));
   CheckEqualStr('-2.25', N.ToJson, '-2.25');
   N.Free;
   Third := 1;
@@ -272,24 +272,33 @@ begin
   Check(N.AsDouble = Third, 'one third exact');
   Check(Pos(',', N.NumberText) = 0, 'no comma');
   N.Free;
-  N := TJsonNode.NewDouble(1E300);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('1E300'));
   Check(Pos('E', UpperCase(N.NumberText)) > 0, 'large value uses an exponent');
-  Check(N.AsDouble = 1E300, '1e300 reads back');
+  Check(N.AsDouble = StrToDoubleInvariant('1E300'), '1e300 reads back');
   N.Free;
-  N := TJsonNode.NewDouble(1E20);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('1E20'));
   CheckEqualStr('100000000000000000000', N.NumberText, '1e20 positional');
   N.Free;
-  N := TJsonNode.NewDouble(0.000001);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('0.000001'));
   CheckEqualStr('0.000001', N.NumberText, '1e-6 positional');
   N.Free;
-  N := TJsonNode.NewDouble(1.5E-7);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('1.5E-7'));
   CheckEqualStr('1.5E-7', N.NumberText, 'small value uses an exponent');
   N.Free;
-  N := TJsonNode.NewDouble(123.456);
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('123.456'));
   CheckEqualStr('123.456', N.NumberText, '123.456');
   N.Free;
   N := TJsonNode.NewDouble(0);
   CheckEqualStr('0', N.NumberText, 'zero');
+  N.Free;
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('-0'));
+  CheckEqualStr('-0', N.NumberText, 'negative zero keeps its sign');
+  N.Free;
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('12.34'));
+  CheckEqualStr('12.34', N.NumberText, 'price 12.34');
+  N.Free;
+  N := TJsonNode.NewDouble(StrToDoubleInvariant('9.99'));
+  CheckEqualStr('9.99', N.NumberText, 'price 9.99');
   N.Free;
 end;
 

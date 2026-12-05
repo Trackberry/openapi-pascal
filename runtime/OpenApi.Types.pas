@@ -26,8 +26,11 @@ function TryParseIso8601(const S: string; out Value: TDateTime): Boolean;
 function FormatIso8601(Value: TDateTime): string;
 
 { Invariant float helpers: always '.' as decimal separator, independent of the
-  global FormatSettings. FormatDoubleInvariant gives the shortest form that reads
-  back exactly (positional for 1E-6 <= |x| < 1E21, otherwise 'd.dddE+n'). }
+  global FormatSettings and of the locale. FormatDoubleInvariant gives the
+  shortest form that reads back exactly (positional for 1E-6 <= |x| < 1E21,
+  otherwise 'd.dddE+n'); negative zero is '-0'. TryStrToDoubleInvariant accepts
+  only JSON number grammar and rejects values beyond the Double range. Both use
+  the C runtime's strtod/sprintf (see the implementation). }
 function InvariantFormatSettings: TFormatSettings;
 function FormatDoubleInvariant(Value: Double): string;
 function TryStrToDoubleInvariant(const S: string; out Value: Double): Boolean;
@@ -45,7 +48,7 @@ uses
 {$IFDEF FPC}
   DateUtils,
 {$ENDIF}
-  Math, Classes;
+  Math;
 
 function InvariantFormatSettings: TFormatSettings;
 begin
@@ -57,19 +60,101 @@ begin
   Result.ListSeparator := ',';
 end;
 
+{ Float conversion goes through the C runtime on every platform and compiler.
+  Neither FPC 3.2.2 nor Delphi converts Double text correctly on Win64 (Extended
+  is Double there and StrToFloat/Val/FloatToStrF are not correctly rounded), and
+  FloatToStrF caps at 15 digits where Extended is Double. strtod and sprintf are
+  correctly rounded on glibc, macOS libc and the Windows C runtime.
+
+  Windows: msvcrt.dll, which ships with every Windows version. sprintf is
+  variadic and has no portable way to pass a Double without 'varargs' (and a
+  Win64 variadic call needs the value in an integer register too), so the Double
+  is passed as its Int64 bit pattern: that is exactly where the variadic callee
+  looks for it on Win32 (8 bytes on the stack) and Win64 (R8 / shadow space).
+  Other targets: libc, with a real 'varargs' declaration. }
+{$IFDEF MSWINDOWS}
+function c_strtod(S: PAnsiChar; var EndPtr: PAnsiChar): Double;
+  cdecl; external 'msvcrt.dll' name 'strtod';
+function c_sprintf(Buf: PAnsiChar; Fmt: PAnsiChar; Bits: Int64): Integer;
+  cdecl; external 'msvcrt.dll' name 'sprintf';
+{$ELSE}
 {$IFDEF FPC}
-{ FloatToStrF caps the precision at 15 digits on targets where Extended is a
-  Double, which does not round-trip. Build the shortest round-trip form from the
-  17 significant digits that Str produces instead. }
+{$LINKLIB c}
+function c_strtod(S: PAnsiChar; var EndPtr: PAnsiChar): Double;
+  cdecl; external 'c' name 'strtod';
+function c_snprintf(Buf: PAnsiChar; Size: NativeUInt; Fmt: PAnsiChar): Integer;
+  cdecl; varargs; external 'c' name 'snprintf';
+{$ELSE}
+const
+{$IFDEF MACOS}
+  LibC = '/usr/lib/libSystem.dylib';
+{$ELSE}
+  LibC = 'libc.so.6';
+{$ENDIF}
+function c_strtod(S: PAnsiChar; var EndPtr: PAnsiChar): Double;
+  cdecl; external LibC name 'strtod';
+function c_snprintf(Buf: PAnsiChar; Size: NativeUInt; Fmt: PAnsiChar): Integer;
+  cdecl; varargs; external LibC name 'snprintf';
+{$ENDIF}
+{$ENDIF}
+
+{ strtod on an ASCII string; the whole text must be consumed. FP exceptions are
+  masked for the call so an overflow comes back as Infinity, not as a trap. }
+function CStrToDouble(const A: AnsiString; out Value: Double): Boolean;
+var
+  EndPtr, Start: PAnsiChar;
+  OldMask: TFPUExceptionMask;
+begin
+  Start := PAnsiChar(A);
+  EndPtr := Start;
+  OldMask := SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide,
+    exOverflow, exUnderflow, exPrecision]);
+  try
+    Value := c_strtod(Start, EndPtr);
+  finally
+    SetExceptionMask(OldMask);
+  end;
+  Result := (EndPtr <> Start) and (EndPtr - Start = Length(A));
+end;
+
+{ '%.<Digits>e' of Value as ASCII, '.' as decimal point whatever the locale. }
+function CFormatExp(Value: Double; Digits: Integer): AnsiString;
+var
+  Fmt: AnsiString;
+  Buf: array[0..127] of AnsiChar;
+  N, I: Integer;
+  OldMask: TFPUExceptionMask;
+begin
+  Fmt := AnsiString('%.' + IntToStr(Digits) + 'e');
+  FillChar(Buf, SizeOf(Buf), 0);
+  OldMask := SetExceptionMask([exInvalidOp, exDenormalized, exZeroDivide,
+    exOverflow, exUnderflow, exPrecision]);
+  try
+{$IFDEF MSWINDOWS}
+    N := c_sprintf(@Buf[0], PAnsiChar(Fmt), PInt64(@Value)^);
+{$ELSE}
+    N := c_snprintf(@Buf[0], SizeOf(Buf), PAnsiChar(Fmt), Value);
+{$ENDIF}
+  finally
+    SetExceptionMask(OldMask);
+  end;
+  if N < 0 then
+    N := 0;
+  if N > SizeOf(Buf) - 1 then
+    N := SizeOf(Buf) - 1;
+  SetString(Result, PAnsiChar(@Buf[0]), N);
+  for I := 1 to Length(Result) do
+    if Result[I] = ',' then
+      Result[I] := '.';
+end;
+
 function FormatDoubleInvariant(Value: Double): string;
 var
-  FS: TFormatSettings;
-  Raw: ShortString;
-  S, Mant, Digits, Cand, ExpStr: string;
-  Neg: Boolean;
-  Exp10, P, I, K, E: Integer;
+  Raw: AnsiString;
   Back: Double;
-  D: array[0..17] of Integer;
+  Neg: Boolean;
+  Digits: string;
+  Exp10, P, I, K: Integer;
 
   function Build(const Dg: string; Ex: Integer): string;
   var
@@ -116,83 +201,95 @@ begin
     if Value < 0 then Result := '-Infinity' else Result := 'Infinity';
     Exit;
   end;
-  FS := InvariantFormatSettings;
-  Str(Value:30, Raw);
-  S := Trim(string(Raw));
-  Neg := (S <> '') and (S[1] = '-');
-  if Neg then
-    Delete(S, 1, 1);
-  K := Pos('E', S);
-  Mant := Copy(S, 1, K - 1);
-  Exp10 := StrToInt(Copy(S, K + 1, MaxInt));
-  Digits := '';
-  for I := 1 to Length(Mant) do
-    if Mant[I] <> '.' then
-      Digits := Digits + Mant[I];
-  while Length(Digits) < 17 do
-    Digits := Digits + '0';
+  { The sign bit decides, so negative zero is written as '-0' (and reads back
+    as negative zero). }
+  Neg := PInt64(@Value)^ < 0;
   if Value = 0 then
   begin
-    Result := '0';
+    if Neg then Result := '-0' else Result := '0';
     Exit;
   end;
+  { Shortest of 1..17 significant digits that strtod reads back exactly. }
+  Raw := '';
   for P := 1 to 17 do
   begin
-    for I := 0 to 16 do
-      D[I] := Ord(Digits[I + 1]) - Ord('0');
-    E := Exp10;
-    if P < 17 then
-    begin
-      if D[P] >= 5 then
-      begin
-        I := P - 1;
-        while (I >= 0) and (D[I] = 9) do
-        begin
-          D[I] := 0;
-          Dec(I);
-        end;
-        if I < 0 then
-        begin
-          D[0] := 1;
-          Inc(E);
-        end
-        else
-          Inc(D[I]);
-      end;
-    end;
-    Cand := '';
-    for I := 0 to P - 1 do
-      Cand := Cand + Chr(Ord('0') + D[I]);
-    while (Length(Cand) > 1) and (Cand[Length(Cand)] = '0') do
-      Delete(Cand, Length(Cand), 1);
-    if E < 0 then ExpStr := 'E-' + IntToStr(-E) else ExpStr := 'E+' + IntToStr(E);
-    if TryStrToFloat(Cand[1] + '.' + Copy(Cand, 2, MaxInt) + '0' + ExpStr, Back, FS) and
-      (Abs(Back) = Abs(Value)) then
+    Raw := CFormatExp(Abs(Value), P - 1);
+    if CStrToDouble(Raw, Back) and (Back = Abs(Value)) then
       Break;
   end;
-  Result := Build(Cand, E);
+  { Raw is 'd[.ddd]e[+-]XX'. }
+  K := Pos('e', string(Raw));
+  Digits := '';
+  for I := 1 to K - 1 do
+    if Raw[I] <> '.' then
+      Digits := Digits + Char(Raw[I]);
+  Exp10 := StrToInt(string(Copy(Raw, K + 1, MaxInt)));
+  while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
+    Delete(Digits, Length(Digits), 1);
+  Result := Build(Digits, Exp10);
   if Neg then
     Result := '-' + Result;
 end;
-{$ELSE}
-function FormatDoubleInvariant(Value: Double): string;
+
+{ JSON number grammar: -? (0 | [1-9][0-9]*) (. [0-9]+)? ([eE] [+-]? [0-9]+)?
+  Anything else (hex, inf, nan, a leading '+', spaces, a locale comma) is
+  rejected before strtod sees it. A value beyond the Double range is rejected
+  too; an underflow reads as 0 or a denormal. }
+function IsJsonNumberText(const S: string): Boolean;
 var
-  FS: TFormatSettings;
-  Back: Double;
+  I, L: Integer;
+
+  function Digits: Boolean;
+  begin
+    Result := False;
+    while (I <= L) and (S[I] >= '0') and (S[I] <= '9') do
+    begin
+      Result := True;
+      Inc(I);
+    end;
+  end;
+
 begin
-  FS := InvariantFormatSettings;
-  Result := FloatToStrF(Value, ffGeneral, 15, 0, FS);
-  if not TryStrToFloat(Result, Back, FS) or (Back <> Value) then
-    Result := FloatToStrF(Value, ffGeneral, 17, 0, FS);
+  Result := False;
+  L := Length(S);
+  I := 1;
+  if (I <= L) and (S[I] = '-') then
+    Inc(I);
+  if I > L then Exit;
+  if S[I] = '0' then
+    Inc(I)
+  else if not Digits then
+    Exit;
+  if (I <= L) and (S[I] = '.') then
+  begin
+    Inc(I);
+    if not Digits then Exit;
+  end;
+  if (I <= L) and ((S[I] = 'e') or (S[I] = 'E')) then
+  begin
+    Inc(I);
+    if (I <= L) and ((S[I] = '+') or (S[I] = '-')) then
+      Inc(I);
+    if not Digits then Exit;
+  end;
+  Result := I > L;
 end;
-{$ENDIF}
 
 function TryStrToDoubleInvariant(const S: string; out Value: Double): Boolean;
 var
-  FS: TFormatSettings;
+  A: AnsiString;
+  I: Integer;
 begin
-  FS := InvariantFormatSettings;
-  Result := TryStrToFloat(S, Value, FS);
+  Value := 0;
+  Result := False;
+  if not IsJsonNumberText(S) then
+    Exit;
+  SetLength(A, Length(S));
+  for I := 1 to Length(S) do
+    A[I] := AnsiChar(Ord(S[I]));
+  if not CStrToDouble(A, Value) then
+    Exit;
+  Result := not IsInfinite(Value);
 end;
 
 function StrToDoubleInvariant(const S: string): Double;
