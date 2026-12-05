@@ -8,7 +8,7 @@ procedure RunClientTests;
 implementation
 
 uses
-  SysUtils, Classes, Contnrs, OpenApi.Json, OpenApi.Http, OpenApi.Client, TestHarness;
+  SysUtils, Classes, Contnrs, OpenApi.Json, OpenApi.Http, OpenApi.Client, OpenApi.Types, TestHarness;
 
 type
   TOutcome = class
@@ -766,7 +766,7 @@ begin
     L.Add('a');
     L.Add('b c');
     Q.AddArray('tag', L);
-    Q.AddArray('none', nil);
+    Q.AddArray('none', TStrings(nil));
     Q.AddInt64('n', -42);
     Q.AddInt64('big', 9223372036854775807);
     Q.AddBoolean('t', True);
@@ -779,6 +779,27 @@ begin
   end;
 end;
 
+procedure TestQueryBuilderStringArray;
+var
+  Q: TQueryBuilder;
+  A: TStringArray;
+begin
+  Q := TQueryBuilder.Create;
+  try
+    SetLength(A, 3);
+    A[0] := 'a';
+    A[1] := 'b c';
+    A[2] := 'na' + #$00EF + 've' + #$4E2D + #$D83D#$DE00;
+    Q.AddArray('tag', A);
+    Q.AddArray('none', nil);
+    Q.Add(#$4E2D#$6587, #$D83D#$DE00);
+    CheckEqualStr('?tag=a&tag=b%20c&tag=na%C3%AFve%E4%B8%AD%F0%9F%98%80&%E4%B8%AD%E6%96%87=%F0%9F%98%80',
+      Q.ToString, 'non-ANSI array items and names survive');
+  finally
+    Q.Free;
+  end;
+end;
+
 procedure TestEncodePathSegment;
 begin
   CheckEqualStr('abc-1.2_3~', EncodePathSegment('abc-1.2_3~'), 'unreserved');
@@ -787,6 +808,11 @@ begin
   CheckEqualStr('%F0%9F%98%80', EncodePathSegment(#$D83D#$DE00), 'non-BMP');
   CheckEqualStr('%3F%23%25', EncodePathSegment('?#%'), 'delimiters');
   CheckEqualStr('', EncodePathSegment(''), 'empty');
+  CheckEqualStr('%2E', EncodePathSegment('.'), 'single dot segment');
+  CheckEqualStr('%2E%2E', EncodePathSegment('..'), 'double dot segment');
+  CheckEqualStr('...', EncodePathSegment('...'), 'three dots are an ordinary name');
+  CheckEqualStr('a.b', EncodePathSegment('a.b'), 'dot inside a name');
+  CheckEqualStr('.a', EncodePathSegment('.a'), 'leading dot inside a name');
 end;
 
 procedure RunClientTests;
@@ -812,6 +838,7 @@ begin
   RunTest('client SendJson', TestSendJson);
   RunTest('client options and owned transport', TestOwnedTransportFreed);
   RunTest('query builder', TestQueryBuilder);
+  RunTest('query builder string arrays', TestQueryBuilderStringArray);
   RunTest('encode path segment', TestEncodePathSegment);
 end;
 

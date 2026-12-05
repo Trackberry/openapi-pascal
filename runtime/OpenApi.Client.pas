@@ -8,7 +8,7 @@ unit OpenApi.Client;
 interface
 
 uses
-  SysUtils, Classes, OpenApi.Json, OpenApi.Http;
+  SysUtils, Classes, OpenApi.Types, OpenApi.Json, OpenApi.Http;
 
 type
   TApiClientOptions = class
@@ -63,7 +63,8 @@ type
     procedure Add(const Name, Value: string);
     procedure AddInt64(const Name: string; Value: Int64);
     procedure AddBoolean(const Name: string; Value: Boolean);
-    procedure AddArray(const Name: string; Values: TStrings);
+    procedure AddArray(const Name: string; const Values: TStringArray); overload;
+    procedure AddArray(const Name: string; Values: TStrings); overload;
     function ToString: {$IFDEF FPC}AnsiString{$ELSE}string{$ENDIF}; override;
   end;
 
@@ -77,11 +78,10 @@ function ParseRetryAfterMs(const Value: string; Now: TDateTime): Int64;
 
 implementation
 
-uses
 {$IFDEF MSWINDOWS}
-  Windows,
+uses
+  Windows;
 {$ENDIF}
-  OpenApi.Types;
 
 { ---- encoding ---- }
 
@@ -93,6 +93,17 @@ var
   I: Integer;
   C: Byte;
 begin
+  // '.' and '..' alone are dot segments a server or proxy would resolve away
+  if S = '.' then
+  begin
+    Result := '%2E';
+    Exit;
+  end;
+  if S = '..' then
+  begin
+    Result := '%2E%2E';
+    Exit;
+  end;
   B := StringToUtf8Bytes(S);
   Result := '';
   for I := 0 to Length(B) - 1 do
@@ -311,7 +322,9 @@ begin
     Req.Method := UpperCase(Method);
     Req.Url := FOptions.BaseUrl + PathAndQuery;
     Req.TimeoutMs := FOptions.TimeoutMs;
-    Req.Headers.Add('Accept', 'application/json');
+    // default Accept only when the caller (generated code for binary/text results) set none
+    if (Extra = nil) or not Extra.Has('Accept') then
+      Req.Headers.Add('Accept', 'application/json');
     if FOptions.UserAgent <> '' then
       Req.Headers.Add('User-Agent', FOptions.UserAgent);
     if Body <> nil then
@@ -452,6 +465,16 @@ begin
     Add(Name, 'false');
 end;
 
+procedure TQueryBuilder.AddArray(const Name: string; const Values: TStringArray);
+var
+  I: Integer;
+begin
+  for I := 0 to Length(Values) - 1 do
+    Add(Name, Values[I]);
+end;
+
+{ TStrings holds AnsiString under Free Pascal: prefer the TStringArray overload for
+  anything that is not plain ANSI text. }
 procedure TQueryBuilder.AddArray(const Name: string; Values: TStrings);
 var
   I: Integer;
