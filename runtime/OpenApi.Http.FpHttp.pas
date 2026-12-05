@@ -20,6 +20,9 @@ unit OpenApi.Http.FpHttp;
   {$MESSAGE ERROR 'OpenApi.Http.FpHttp is for Free Pascal only'}
 {$ENDIF}
 
+{ Same condition as FPC 3.2.2's openssl.pas uses for DLLVersions (not Windows, not OS/2). }
+{$IF NOT DEFINED(WINDOWS) AND NOT DEFINED(OS2)}{$DEFINE OPENAPI_PATCH_SSL_NAMES}{$ENDIF}
+
 interface
 
 uses
@@ -77,7 +80,7 @@ end;
 
 { ---- OpenSSL library discovery ---- }
 
-{$IFNDEF MSWINDOWS}
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
 var
   LibrariesPrepared: Boolean = False;
   LibrariesLock: TRTLCriticalSection;
@@ -93,8 +96,7 @@ var
   D: string;
 {$ENDIF}
 begin
-  if LibrariesPrepared then
-    Exit;
+  // always under the lock: no unlocked fast path (the cost is nothing next to a handshake)
   EnterCriticalSection(LibrariesLock);
   try
     if LibrariesPrepared then
@@ -145,7 +147,7 @@ end;
 
 procedure EnsureOpenSsl;
 begin
-{$IFNDEF MSWINDOWS}
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
   PrepareLibraryNames;
 {$ENDIF}
   if not IsSSLloaded then
@@ -417,7 +419,7 @@ begin
   end;
 end;
 
-{$IFNDEF MSWINDOWS}
+{$IFDEF OPENAPI_PATCH_SSL_NAMES}
 initialization
   InitCriticalSection(LibrariesLock);
 
