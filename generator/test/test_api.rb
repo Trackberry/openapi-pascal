@@ -17,8 +17,8 @@ class ApiTest < Minitest::Test
   def test_one_api_class_per_first_tag
     assert_has @api, "  TDemoPetsApi = class\n"
     assert_has @api, "  TDemoErpSandboxApi = class\n"
-    assert_has @api, "constructor Create(AClient: TApiClientBase);"
-    assert_has @api, "property Client: TApiClientBase read FClient;"
+    assert_has @api, "constructor Create(AClient: OpenApi.Client.TApiClientBase);"
+    assert_has @api, "property Client: OpenApi.Client.TApiClientBase read FClient;"
   end
 
   def test_method_names_come_from_operation_ids
@@ -29,13 +29,13 @@ class ApiTest < Minitest::Test
   def test_path_parameters_are_positional_and_encoded
     assert_has @api, "function GetPet(const PetId: string): TPet;"
     impl = method_impl(@api, "function TDemoPetsApi.GetPet")
-    assert_has impl, "LPath := '/pets/' + EncodePathSegment(PetId);"
+    assert_has impl, "LPath := '/pets/' + OpenApi.Client.EncodePathSegment(PetId);"
   end
 
   def test_integer_path_parameter_is_int64
     assert_has @api, "procedure DeletePet(PetId: Int64);"
     impl = method_impl(@api, "procedure TDemoPetsApi.DeletePet")
-    assert_has impl, "EncodePathSegment(IntToStr(PetId))"
+    assert_has impl, "OpenApi.Client.EncodePathSegment(SysUtils.IntToStr(PetId))"
   end
 
   def test_no_content_response_is_a_procedure
@@ -48,7 +48,7 @@ class ApiTest < Minitest::Test
     assert_has decl, "property Limit: Int64 read FLimit write SetLimit;"
     assert_has decl, "property HasLimit: Boolean"
     assert_has decl, "property Status: string read"
-    assert_has decl, "property Tag: TStringList read FTag;"
+    assert_has decl, "property Tag: Classes.TStringList read FTag;"
     assert_has decl, "property OnlyMine: Boolean read"
     assert_has decl, "property MinWeight: Double read"
     assert_has @api, "function ListPets(Params: TListPetsParams = nil): TListPetsResponse;"
@@ -83,7 +83,7 @@ class ApiTest < Minitest::Test
   end
 
   def test_non_object_body_is_raw_json
-    assert_has @api, "function ReplaceNotes(const PetId: string; Body: TJsonNode = nil): TJsonNode;"
+    assert_has @api, "function ReplaceNotes(const PetId: string; Body: OpenApi.Json.TJsonNode = nil): OpenApi.Json.TJsonNode;"
     assert_has method_impl(@api, "function TDemoPetsApi.ReplaceNotes"), "FClient.SendJson('PUT', LPath, Body, nil)"
   end
 
@@ -93,7 +93,7 @@ class ApiTest < Minitest::Test
   end
 
   def test_binary_response_returns_bytes
-    assert_has @api, "function DownloadPhoto(const PetId: string): TBytes;"
+    assert_has @api, "function DownloadPhoto(const PetId: string): SysUtils.TBytes;"
     impl = method_impl(@api, "function TDemoPetsApi.DownloadPhoto")
     assert_has impl, "Result := LResp.Body;"
     assert_has impl, "LResp.Free;"
@@ -138,7 +138,7 @@ class ApiTest < Minitest::Test
     }
     _, api, = generate(spec)
     assert_has api, "function MakeThing(const Id: string; Body: TThing = nil): TThing;" # body not marked required
-    assert_has api, "'/things/' + EncodePathSegment(Id)"
+    assert_has api, "'/things/' + OpenApi.Client.EncodePathSegment(Id)"
   end
 
   def test_required_body_has_no_default
@@ -170,7 +170,7 @@ class ApiTest < Minitest::Test
     _, api, = generate(spec)
     assert_has api, "procedure GetX(const A: string; B: Int64; const Since: string; const IdempotencyKey: string);"
     impl = method_impl(api, "procedure TDemoXApi.GetX")
-    assert_has impl, "'/x/' + EncodePathSegment(A) + '/' + EncodePathSegment(IntToStr(B))"
+    assert_has impl, "'/x/' + OpenApi.Client.EncodePathSegment(A) + '/' + OpenApi.Client.EncodePathSegment(SysUtils.IntToStr(B))"
     assert_has impl, "LQuery.Add('since', Since);"
     assert_has impl, "LExtra.SetValue('Idempotency-Key', IdempotencyKey);"
   end

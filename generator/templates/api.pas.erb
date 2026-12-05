@@ -36,10 +36,10 @@ end;
 
 function ApiDoubleToText(AValue: Double): string;
 begin
-  Result := FormatDoubleInvariant(AValue);
+  Result := <%= Q::DOUBLE_TO_TEXT %>(AValue);
 end;
 
-function ApiJoinValues(AList: TStrings; const ASeparator: string): string;
+function ApiJoinValues(AList: <%= Q::STRINGS %>; const ASeparator: string): string;
 var
   I: Integer;
 begin

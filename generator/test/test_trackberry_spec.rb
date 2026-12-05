@@ -49,7 +49,7 @@ class TrackberrySpecTest < Minitest::Test
   end
 
   def test_identifiers_are_unique_case_insensitively_per_class
-    @models.scan(/^  (T\w+) = class\(\w+\)\n(.*?)^  end;/m).each do |name, body|
+    @models.scan(/^  (T\w+) = class\([\w.]+\)\n(.*?)^  end;/m).each do |name, body|
       props = body.scan(/^    property (\w+)[:\[]/).flatten.map(&:downcase)
       dupes = props.group_by(&:itself).select { |_, v| v.size > 1 }.keys
       assert_empty dupes, "#{name} has duplicate property names #{dupes}"

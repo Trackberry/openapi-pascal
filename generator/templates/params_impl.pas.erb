@@ -6,7 +6,7 @@ constructor <%= d.name %>.Create;
 begin
   inherited Create;
 <% lists.each do |p| -%>
-  <%= p.field %> := TStringList.Create;
+  <%= p.field %> := <%= Q::STRING_LIST %>.Create;
 <% end -%>
 end;
 

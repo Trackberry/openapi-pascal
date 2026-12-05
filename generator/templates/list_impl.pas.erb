@@ -1,11 +1,11 @@
 { <%= l.name %> }
 
-class function <%= l.name %>.FromJson(ANode: TJsonNode): <%= l.name %>;
+class function <%= l.name %>.FromJson(ANode: <%= Q::NODE %>): <%= l.name %>;
 var
   I: Integer;
 begin
   Result := nil;
-  if (ANode = nil) or (ANode.Kind <> jkArray) then
+  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
     Exit;
   Result := <%= l.name %>.Create(True);
   try
@@ -18,14 +18,14 @@ begin
   end;
 end;
 
-function <%= l.name %>.ToJson: TJsonNode;
+function <%= l.name %>.ToJson: <%= Q::NODE %>;
 var
   I: Integer;
 begin
-  Result := TJsonNode.NewArray;
+  Result := <%= Q::NODE %>.NewArray;
   for I := 0 to Count - 1 do
     if Items[I] = nil then
-      Result.Add(TJsonNode.NewNull)
+      Result.Add(<%= Q::NODE %>.NewNull)
     else
       Result.Add(Items[I].ToJson);
 end;

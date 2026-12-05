@@ -22,19 +22,19 @@ end;
 <% end -%>
 <% if c.declares_additional? -%>
 
-function <%= c.name %>.GetAdditionalProperties: TJsonNode;
+function <%= c.name %>.GetAdditionalProperties: <%= Q::NODE %>;
 begin
   if FAdditionalProperties = nil then
-    FAdditionalProperties := TJsonNode.NewObject;
+    FAdditionalProperties := <%= Q::NODE %>.NewObject;
   Result := FAdditionalProperties;
 end;
 <% end -%>
 
-class function <%= c.name %>.FromJson(ANode: TJsonNode): <%= c.name %>;
+class function <%= c.name %>.FromJson(ANode: <%= Q::NODE %>): <%= c.name %>;
 <% if c.union_base? || c.props.any? || c.keeps_additional? -%>
 var
 <% if c.union_base? || c.props.any? -%>
-  V: TJsonNode;
+  V: <%= Q::NODE %>;
 <% end -%>
 <% if c.keeps_additional? -%>
   I: Integer;
@@ -42,11 +42,11 @@ var
 <% end -%>
 begin
   Result := nil;
-  if (ANode = nil) or (ANode.Kind <> jkObject) then
+  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:object) %>) then
     Exit;
 <% if c.union_base? -%>
   V := ANode.Find(<%= Pascal.string_expr(c.union.prop) %>);
-  if (V <> nil) and (V.Kind = jkString) then
+  if (V <> nil) and (V.Kind = <%= Q.kind(:string) %>) then
   begin
 <% c.union.members.each do |value, member| -%>
     if V.AsString = <%= Pascal.string_expr(value, indent: 8) %> then
@@ -78,13 +78,13 @@ begin
   end;
 end;
 
-function <%= c.name %>.ToJson: TJsonNode;
+function <%= c.name %>.ToJson: <%= Q::NODE %>;
 <% if c.keeps_additional? -%>
 var
   I: Integer;
 <% end -%>
 begin
-  Result := TJsonNode.NewObject;
+  Result := <%= Q::NODE %>.NewObject;
 <% c.props.each do |p| -%>
 <%= text(indent(write_lines(p), 2)) %>
 <% end -%>

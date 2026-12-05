@@ -108,6 +108,40 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # Schemas and members named after RTL and runtime identifiers (Strings, Stream, IntToStr,
+  # JsonNode, ...) must not change what the generated bodies refer to.
+  def test_names_colliding_with_rtl_and_runtime_identifiers_compile_and_round_trip
+    [["T", "TStrings", "TStream", "TJsonNode"], ["X", "XStrings", "XStream", "XJsonNode"]].each do |prefix, strings, stream, json_node|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        OpenApiPascal::Generator.new(fixture_spec("collisions31.json"), unit_prefix: "Col", class_prefix: prefix)
+                                .write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, Classes, OpenApi.Json, Col.Models, Col.Api;
+          var S, Back: #{strings}; N, J: OpenApi.Json.TJsonNode; L: TStringList;
+          begin
+            N := OpenApi.Json.TJsonNode.Parse('{"value":"v","IntToStr":5,"Classes":"c","tags":["a","b"],' +
+              '"counts":[1,2],"stream":{"list":{"value":"deep"}},"json":{"payload":{"k":1}},"extra":true}');
+            S := #{strings}.FromJson(N);
+            if S.IntToStr <> 5 then Halt(2);
+            if S.Classes_ <> 'c' then Halt(3);
+            if S.Tags.Count <> 2 then Halt(4);
+            if S.Stream.List.Value <> 'deep' then Halt(5);
+            J := S.ToJson;
+            if J.ToJson <> N.ToJson then begin Writeln(J.ToJson); Halt(6); end;
+            J.Free; S.Free; N.Free;
+            L := TStringList.Create;
+            L.Free;
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
+    end
+  end
+
   def test_mini_fixture_compiles
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")

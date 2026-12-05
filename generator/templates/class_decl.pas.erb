@@ -4,7 +4,7 @@
   <%= c.name %> = class(<%= c.parent ? c.parent.name : "TObject" %>)
 <% if c.declares_additional? -%>
   protected
-    FAdditionalProperties: TJsonNode;
+    FAdditionalProperties: <%= Q::NODE %>;
 <% end -%>
 <% if c.props.any? || c.declares_additional? -%>
   private
@@ -22,15 +22,15 @@
 <% end -%>
 <% end -%>
 <% if c.declares_additional? -%>
-    function GetAdditionalProperties: TJsonNode;
+    function GetAdditionalProperties: <%= Q::NODE %>;
 <% end -%>
 <% end -%>
   public
 <% if needs_destructor?(c) -%>
     destructor Destroy; override;
 <% end -%>
-    class function FromJson(ANode: TJsonNode): <%= c.name %><%= c.parent ? "; reintroduce" : "" %>;
-    function ToJson: TJsonNode<%= c.union_base? ? "; virtual" : (c.parent ? "; override" : "") %>;
+    class function FromJson(ANode: <%= Q::NODE %>): <%= c.name %><%= c.parent ? "; reintroduce" : "" %>;
+    function ToJson: <%= Q::NODE %><%= c.union_base? ? "; virtual" : (c.parent ? "; override" : "") %>;
 <% c.props.each do |p| -%>
 <% if p.doc -%>
     // <%= p.doc %>
@@ -43,6 +43,6 @@
 <% end -%>
 <% if c.declares_additional? -%>
     // Members the schema does not list; created on first read.
-    property AdditionalProperties: TJsonNode read GetAdditionalProperties;
+    property AdditionalProperties: <%= Q::NODE %> read GetAdditionalProperties;
 <% end -%>
   end;

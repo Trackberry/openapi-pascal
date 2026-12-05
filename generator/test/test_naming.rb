@@ -55,3 +55,25 @@ class NamingTest < Minitest::Test
     assert scope.taken?("iD")
   end
 end
+
+class QualifiedNamesTest < Minitest::Test
+  include TestHelper
+
+  def test_schema_named_like_an_rtl_class_keeps_its_name_and_rtl_references_are_qualified
+    models, api, = generate(fixture_spec("collisions31.json"))
+    assert_has models, "  TStrings = class(TObject)"
+    assert_has models, "  TStream = class(TObject)"
+    assert_has models, "FTags: Classes.TStringList;"
+    assert_has models, "TStringsList = class(Contnrs.TObjectList)"
+    assert_has api, "SysUtils.IntToStr(Id)"
+  end
+
+  def test_members_cannot_hide_unit_qualifiers_or_helpers
+    scope = OpenApiPascal::Naming::Scope.new(members: true, type_prefix: "T")
+    assert_equal "Classes_", scope.claim("Classes")
+    assert_equal "ApiJoinValues_", scope.claim("ApiJoinValues")
+    assert_equal "TStrings_", scope.claim("TStrings")
+    assert_equal "Tag", scope.claim("Tag")
+    assert_equal "IntToStr", scope.claim("IntToStr")
+  end
+end

@@ -11,13 +11,10 @@ module OpenApiPascal
                       readOnly writeOnly externalDocs x-enumDescriptions].freeze
 
     # Names the generated units already use.
-    RESERVED_GLOBALS = %w[
-      TObject TJsonNode TJsonKind EJsonError TStringList TObjectList TInt64Array TDoubleArray
-      TBooleanArray TBytes THttpHeaders THttpRequest THttpResponse THttpTransport TApiClientBase
-      TApiClientOptions TQueryBuilder EApiError IsKnownMember JsonToStringList StringListToJson
-      JsonToInt64Array Int64ArrayToJson JsonToDoubleArray DoubleArrayToJson JsonToBooleanArray
-      BooleanArrayToJson ApiBoolToText ApiDoubleToText ApiJoinValues
-    ].freeze
+    # Generated code qualifies every RTL and runtime identifier by unit (see Q),
+    # so only what is referenced unqualified is reserved: TObject, the unit
+    # names themselves and the helper routines each generated unit defines.
+    RESERVED_GLOBALS = (%w[TObject] + Q::UNITS + Q::HELPERS).freeze
 
     attr_reader :classes, :lists, :enums, :notes, :globals, :class_prefix
 
@@ -308,7 +305,9 @@ module OpenApiPascal
 
     # Pascal member names, assigned once parents are known.
     def finalize_names(klass)
-      scope = Naming::Scope.new(members: true)
+      scope = Naming::Scope.new(members: true, type_prefix: @class_prefix)
+      (@classes.map(&:name) + @lists.values.map(&:name)).each { |n| scope.reserve(n) }
+      scope.reserve("#{klass.base}Members")
       klass.props.each { |p| p.name = scope.claim(Naming.pascal(p.json)) }
       %w[FAdditionalProperties GetAdditionalProperties].each { |n| scope.reserve(n) }
       klass.props.each do |p|

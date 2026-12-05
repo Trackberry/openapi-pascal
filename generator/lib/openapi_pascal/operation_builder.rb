@@ -53,8 +53,10 @@ module OpenApiPascal
       end
       by_tag.each do |tag, entries|
         api_name = "#{@schemas.class_prefix}#{Naming.pascal(@unit_prefix)}#{Naming.pascal(tag)}Api"
-        api = ApiDef.new(@schemas.globals.claim(api_name), tag, [], Naming::Scope.new(members: true))
+        api = ApiDef.new(@schemas.globals.claim(api_name), tag, [],
+                          Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix))
         api.scope.reserve("Client")
+        (@schemas.classes.map(&:name) + @schemas.lists.values.map(&:name)).each { |n| api.scope.reserve(n) }
         entries.each do |path, http, op, shared|
           built = build_operation(api, path, http, op, shared)
           (built.skip_reason ? @skipped : api.operations) << built
@@ -223,7 +225,7 @@ module OpenApiPascal
       return if optional.empty?
 
       klass_name = @schemas.globals.claim("#{@schemas.class_prefix}#{operation.name}Params")
-      members = Naming::Scope.new(members: true)
+      members = Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix)
       optional.each { |p| p.name = members.claim(Naming.pascal(p.json)) }
       optional.each do |p|
         p.field = members.claim("F#{p.name}")

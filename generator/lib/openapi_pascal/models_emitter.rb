@@ -130,10 +130,10 @@ module OpenApiPascal
 
     def to_expr(type, field)
       case type.kind
-      when :string then "TJsonNode.NewString(#{field})"
-      when :int64 then "TJsonNode.NewInt64(#{field})"
-      when :double then "TJsonNode.NewDouble(#{field})"
-      when :boolean then "TJsonNode.NewBoolean(#{field})"
+      when :string then "#{Q::NODE}.NewString(#{field})"
+      when :int64 then "#{Q::NODE}.NewInt64(#{field})"
+      when :double then "#{Q::NODE}.NewDouble(#{field})"
+      when :boolean then "#{Q::NODE}.NewBoolean(#{field})"
       when :object, :list_object then "#{field}.ToJson"
       when :list_string then "StringListToJson(#{field})"
       when :list_int64 then "Int64ArrayToJson(#{field})"
@@ -148,10 +148,10 @@ module OpenApiPascal
       lines = ["V := ANode.Find(#{name});"]
       assign = "Result.#{p.name} := #{from_expr(p.type)};"
       if p.nullable?
-        lines.concat(["if V <> nil then", "begin", "  if V.Kind = jkNull then",
+        lines.concat(["if V <> nil then", "begin", "  if V.Kind = #{Q.kind(:null)} then",
                       "    Result.#{p.null_name} := True", "  else", "    #{assign}", "end;"])
       else
-        lines.concat(["if (V <> nil) and (V.Kind <> jkNull) then", "  #{assign}"])
+        lines.concat(["if (V <> nil) and (V.Kind <> #{Q.kind(:null)}) then", "  #{assign}"])
       end
       lines
     end
@@ -164,7 +164,7 @@ module OpenApiPascal
       if p.nullable?
         null_test = [p.null_field, (p.type.owned_object? ? "(#{p.field} = nil)" : nil)].compact.join(" or ")
         ["if #{p.has_field} then", "begin", "  if #{null_test} then",
-         "    #{put.call('TJsonNode.NewNull')}", "  else", "    #{put.call(value)};", "end;"]
+         "    #{put.call("#{Q::NODE}.NewNull")}", "  else", "    #{put.call(value)};", "end;"]
       else
         cond = [p.has_field, guard].compact.join(" and ")
         ["if #{cond} then", "  #{put.call(value)};"]

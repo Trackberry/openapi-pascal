@@ -28,7 +28,7 @@ module OpenApiPascal
     # ---- parameter lists --------------------------------------------------
 
     def positional_type(type)
-      type.kind == :list_string ? "TStringList" : type.pascal
+      type.pascal
     end
 
     def positional_decl(pos)
@@ -80,7 +80,7 @@ module OpenApiPascal
 
     def to_text(type, expr)
       case type.kind
-      when :int64 then "IntToStr(#{expr})"
+      when :int64 then "#{Q::INT_TO_STR}(#{expr})"
       when :boolean then "ApiBoolToText(#{expr})"
       when :double then "ApiDoubleToText(#{expr})"
       when :list_string then "ApiJoinValues(#{expr}, ',')"
@@ -93,7 +93,7 @@ module OpenApiPascal
         if kind == :literal
           Pascal.string_expr(value)
         else
-          "EncodePathSegment(#{to_text(value.type, value.name)})"
+          "#{Q::ENCODE_SEGMENT}(#{to_text(value.type, value.name)})"
         end
       end
       parts.join(" + ")
@@ -125,7 +125,7 @@ module OpenApiPascal
       optional = (op.params_def ? op.params_def.props : []).select { |p| p.loc == "query" }
       return [] if required.empty? && optional.empty?
 
-      lines = ["LQuery := TQueryBuilder.Create;", "try"]
+      lines = ["LQuery := #{Q::QUERY}.Create;", "try"]
       required.each { |l| lines << "  #{l}" }
       unless optional.empty?
         lines << "  if #{op.params_name} <> nil then"
@@ -188,7 +188,7 @@ module OpenApiPascal
                indent(call, 2) + ["finally", "  LBody.Free;", "end;"]
       end
       if has_headers?(op)
-        call = ["LExtra := THttpHeaders.Create;", "try"] + indent(header_lines(op) + call, 2) +
+        call = ["LExtra := #{Q::HEADERS}.Create;", "try"] + indent(header_lines(op) + call, 2) +
                ["finally", "  LExtra.Free;", "end;"]
       end
 
@@ -213,14 +213,14 @@ module OpenApiPascal
 
     def local_vars(op)
       vars = ["LPath: string;"]
-      vars << "LQuery: TQueryBuilder;" if query_lines(op).any?
-      vars << "LExtra: THttpHeaders;" if has_headers?(op)
-      vars << "LBody: TJsonNode;" if json_body?(op)
+      vars << "LQuery: #{Q::QUERY};" if query_lines(op).any?
+      vars << "LExtra: #{Q::HEADERS};" if has_headers?(op)
+      vars << "LBody: #{Q::NODE};" if json_body?(op)
       if op.result != :none
         case op.result.kind
         when :json then nil
-        when :bytes, :text then vars << "LResp: THttpResponse;"
-        else vars << "LJson: TJsonNode;"
+        when :bytes, :text then vars << "LResp: #{Q::RESPONSE};"
+        else vars << "LJson: #{Q::NODE};"
         end
       end
       vars

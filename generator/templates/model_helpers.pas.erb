@@ -10,21 +10,21 @@ begin
       Exit;
     end;
 end;
-<% { list_string: ["JsonToStringList", "StringListToJson", "TStringList", "AsString", "NewString"],
-     list_int64: ["JsonToInt64Array", "Int64ArrayToJson", "TInt64Array", "AsInt64", "NewInt64"],
-     list_double: ["JsonToDoubleArray", "DoubleArrayToJson", "TDoubleArray", "AsDouble", "NewDouble"],
-     list_boolean: ["JsonToBooleanArray", "BooleanArrayToJson", "TBooleanArray", "AsBoolean", "NewBoolean"] }.each do |kind, (reader, writer, type, as, make)| -%>
+<% { list_string: ["JsonToStringList", "StringListToJson", Q::STRING_LIST, "AsString", "NewString"],
+     list_int64: ["JsonToInt64Array", "Int64ArrayToJson", Q::INT64_ARRAY, "AsInt64", "NewInt64"],
+     list_double: ["JsonToDoubleArray", "DoubleArrayToJson", Q::DOUBLE_ARRAY, "AsDouble", "NewDouble"],
+     list_boolean: ["JsonToBooleanArray", "BooleanArrayToJson", Q::BOOLEAN_ARRAY, "AsBoolean", "NewBoolean"] }.each do |kind, (reader, writer, type, as, make)| -%>
 <% next unless helper_kinds.include?(kind) -%>
 
 <% if kind == :list_string -%>
-function <%= reader %>(ANode: TJsonNode): <%= type %>;
+function <%= reader %>(ANode: <%= Q::NODE %>): <%= type %>;
 var
   I: Integer;
 begin
   Result := nil;
-  if (ANode = nil) or (ANode.Kind <> jkArray) then
+  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
     Exit;
-  Result := TStringList.Create;
+  Result := <%= Q::STRING_LIST %>.Create;
   try
     for I := 0 to ANode.Count - 1 do
       Result.Add(ANode.Items(I).<%= as %>);
@@ -35,34 +35,34 @@ begin
   end;
 end;
 
-function <%= writer %>(AList: <%= type %>): TJsonNode;
+function <%= writer %>(AList: <%= type %>): <%= Q::NODE %>;
 var
   I: Integer;
 begin
-  Result := TJsonNode.NewArray;
+  Result := <%= Q::NODE %>.NewArray;
   for I := 0 to AList.Count - 1 do
-    Result.Add(TJsonNode.<%= make %>(AList[I]));
+    Result.Add(<%= Q::NODE %>.<%= make %>(AList[I]));
 end;
 <% else -%>
-function <%= reader %>(ANode: TJsonNode): <%= type %>;
+function <%= reader %>(ANode: <%= Q::NODE %>): <%= type %>;
 var
   I: Integer;
 begin
   Result := nil;
-  if (ANode = nil) or (ANode.Kind <> jkArray) then
+  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
     Exit;
   SetLength(Result, ANode.Count);
   for I := 0 to ANode.Count - 1 do
     Result[I] := ANode.Items(I).<%= as %>;
 end;
 
-function <%= writer %>(const AValues: <%= type %>): TJsonNode;
+function <%= writer %>(const AValues: <%= type %>): <%= Q::NODE %>;
 var
   I: Integer;
 begin
-  Result := TJsonNode.NewArray;
+  Result := <%= Q::NODE %>.NewArray;
   for I := Low(AValues) to High(AValues) do
-    Result.Add(TJsonNode.<%= make %>(AValues[I]));
+    Result.Add(<%= Q::NODE %>.<%= make %>(AValues[I]));
 end;
 <% end -%>
 <% end -%>

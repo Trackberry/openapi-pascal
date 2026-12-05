@@ -53,7 +53,7 @@ class ModelsTest < Minitest::Test
     from = method_impl(@models, "class function TNewPet.FromJson")
     assert_has from, "Result.NickNameIsNull := True"
     to = method_impl(@models, "function TNewPet.ToJson")
-    assert_has to, "Result.Put('nick_name', TJsonNode.NewNull)"
+    assert_has to, "Result.Put('nick_name', OpenApi.Json.TJsonNode.NewNull)"
   end
 
   def test_formats_map_to_pascal_types
@@ -62,8 +62,8 @@ class ModelsTest < Minitest::Test
     assert_has decl, "property Weight: Double read"
     assert_has decl, "property AgeMonths: Int64 read"
     assert_has decl, "property Vaccinated: Boolean read"
-    assert_has decl, "property LuckyNumbers: TInt64Array read"
-    assert_has decl, "property Aliases: TStringList read"
+    assert_has decl, "property LuckyNumbers: OpenApi.Types.TInt64Array read"
+    assert_has decl, "property Aliases: Classes.TStringList read"
   end
 
   def test_inline_object_property_becomes_named_class
@@ -77,7 +77,7 @@ class ModelsTest < Minitest::Test
     assert_has class_decl(@models, "TNewPet"), "property Toys: TNewPetToysList read"
     assert_has @models, "  TNewPetToys = class(TObject)"
     list = class_decl(@models, "TNewPetToysList")
-    assert_has list, "class(TObjectList)"
+    assert_has list, "class(Contnrs.TObjectList)"
     assert_has list, "property Items[AIndex: Integer]: TNewPetToys read GetItem; default;"
     assert_has list, "function Add(AItem: TNewPetToys): Integer; reintroduce;"
   end
@@ -100,7 +100,7 @@ class ModelsTest < Minitest::Test
 
   def test_additional_properties_are_kept
     decl = class_decl(@models, "TNewPet")
-    assert_has decl, "property AdditionalProperties: TJsonNode read GetAdditionalProperties;"
+    assert_has decl, "property AdditionalProperties: OpenApi.Json.TJsonNode read GetAdditionalProperties;"
     from = method_impl(@models, "class function TNewPet.FromJson")
     assert_has from, "if not IsKnownMember(ANode.Names(I), NewPetMembers) then"
     assert_has from, "Result.AdditionalProperties.Put("
@@ -114,8 +114,8 @@ class ModelsTest < Minitest::Test
 
   def test_maps_and_free_form_objects_are_raw_json
     decl = class_decl(@models, "TNewPet")
-    assert_has decl, "property Tags: TJsonNode read"
-    assert_has decl, "property FreeForm: TJsonNode read"
+    assert_has decl, "property Tags: OpenApi.Json.TJsonNode read"
+    assert_has decl, "property FreeForm: OpenApi.Json.TJsonNode read"
     assert_has @gen.notes.join("\n"), "NewPet.tags: kept as TJsonNode"
   end
 

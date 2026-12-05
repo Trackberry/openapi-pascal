@@ -1,14 +1,14 @@
   // Operations tagged "<%= api.tag.gsub(/[^\x20-\x7e]/, "?") %>".
   <%= api.name %> = class
   private
-    FClient: TApiClientBase;
+    FClient: <%= Q::CLIENT %>;
   public
-    constructor Create(AClient: TApiClientBase);
+    constructor Create(AClient: <%= Q::CLIENT %>);
 <% api.operations.each do |op| -%>
 <% if op.summary -%>
     // <%= op.summary %>
 <% end -%>
 <%= signature(nil, op, 4, defaults: true) %>
 <% end -%>
-    property Client: TApiClientBase read FClient;
+    property Client: <%= Q::CLIENT %> read FClient;
   end;

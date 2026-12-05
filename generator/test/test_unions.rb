@@ -13,9 +13,9 @@ class UnionsTest < Minitest::Test
     assert_has @models, "  TCircleOrSquare = class(TObject)"
     assert_has @models, "  TCircle = class(TCircleOrSquare)"
     assert_has @models, "  TSquare = class(TCircleOrSquare)"
-    assert_has class_decl(@models, "TCircleOrSquare"), "function ToJson: TJsonNode; virtual;"
-    assert_has class_decl(@models, "TCircle"), "function ToJson: TJsonNode; override;"
-    assert_has class_decl(@models, "TCircle"), "class function FromJson(ANode: TJsonNode): TCircle; reintroduce;"
+    assert_has class_decl(@models, "TCircleOrSquare"), "function ToJson: OpenApi.Json.TJsonNode; virtual;"
+    assert_has class_decl(@models, "TCircle"), "function ToJson: OpenApi.Json.TJsonNode; override;"
+    assert_has class_decl(@models, "TCircle"), "class function FromJson(ANode: OpenApi.Json.TJsonNode): TCircle; reintroduce;"
   end
 
   def test_base_class_fromjson_dispatches_on_mapping_values
@@ -62,8 +62,8 @@ class UnionsTest < Minitest::Test
   end
 
   def test_oneof_without_discriminator_is_raw_json
-    assert_has class_decl(@models, "TDrawing"), "property Extra: TJsonNode read"
-    assert_has @api, "function GetLoose: TJsonNode;"
+    assert_has class_decl(@models, "TDrawing"), "property Extra: OpenApi.Json.TJsonNode read"
+    assert_has @api, "function GetLoose: OpenApi.Json.TJsonNode;"
     assert_match(/Drawing\.extra: kept as TJsonNode/, @gen.notes.join("\n"))
   end
 
@@ -83,7 +83,7 @@ class UnionsTest < Minitest::Test
 
   def test_mixed_scalar_types_fall_back_to_raw_json
     decl = class_decl(@models, "TNode")
-    assert_has decl, "property Mixed: TJsonNode read"
+    assert_has decl, "property Mixed: OpenApi.Json.TJsonNode read"
     assert_has decl, "property MixedIsNull: Boolean"
   end
 

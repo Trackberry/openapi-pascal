@@ -46,12 +46,12 @@ module OpenApiPascal
       when :boolean then "Boolean"
       when :object then klass.name
       when :list_object then list.name
-      when :list_string then "TStringList"
-      when :list_int64 then "TInt64Array"
-      when :list_double then "TDoubleArray"
-      when :list_boolean then "TBooleanArray"
-      when :bytes then "TBytes"
-      else "TJsonNode"
+      when :list_string then Q::STRING_LIST
+      when :list_int64 then Q::INT64_ARRAY
+      when :list_double then Q::DOUBLE_ARRAY
+      when :list_boolean then Q::BOOLEAN_ARRAY
+      when :bytes then Q::BYTES
+      else Q::NODE
       end
     end
   end

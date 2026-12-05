@@ -1,6 +1,6 @@
 { <%= api.name %> }
 
-constructor <%= api.name %>.Create(AClient: TApiClientBase);
+constructor <%= api.name %>.Create(AClient: <%= Q::CLIENT %>);
 begin
   inherited Create;
   FClient := AClient;

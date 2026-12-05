@@ -58,8 +58,9 @@ module OpenApiPascal
     # Reserved words (and, with +members+, the TObject/generated members) get a
     # trailing underscore; remaining clashes get a numeric suffix (2, 3, ...).
     class Scope
-      def initialize(members: false, taken: [])
+      def initialize(members: false, taken: [], type_prefix: nil)
         @members = members
+        @type_prefix = type_prefix.to_s.empty? ? nil : /\A#{Regexp.escape(type_prefix.to_s)}[A-Z]/
         @used = Set.new(taken.map(&:downcase))
       end
 
@@ -74,10 +75,18 @@ module OpenApiPascal
 
       MAX_LENGTH = 120
 
+      # Names a class member must not take: they would hide something the
+      # generated method bodies refer to by its plain name (TObject members, the
+      # unit qualifiers of Q, the unit's own helper routines, generated types).
+      def member_reserved?(name)
+        Naming.class_member?(name) || Q::MEMBER_RESERVED.include?(name.downcase) ||
+          (@type_prefix && name.match?(@type_prefix))
+      end
+
       def claim(base)
         base = base.to_s[0, MAX_LENGTH]
         candidate = base
-        candidate += "_" if Naming.reserved_word?(candidate) || (@members && Naming.class_member?(candidate))
+        candidate += "_" if Naming.reserved_word?(candidate) || (@members && member_reserved?(candidate))
         stem = candidate
         n = 2
         while @used.include?(candidate.downcase)
