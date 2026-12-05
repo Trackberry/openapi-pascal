@@ -1,0 +1,48 @@
+<% if c.doc -%>
+  // <%= c.doc %>
+<% end -%>
+  <%= c.name %> = class(<%= c.parent ? c.parent.name : "TObject" %>)
+<% if c.declares_additional? -%>
+  protected
+    FAdditionalProperties: TJsonNode;
+<% end -%>
+<% if c.props.any? || c.declares_additional? -%>
+  private
+<% c.props.each do |p| -%>
+    <%= p.field %>: <%= p.type.pascal %>;
+    <%= p.has_field %>: Boolean;
+<% if p.nullable? -%>
+    <%= p.null_field %>: Boolean;
+<% end -%>
+<% end -%>
+<% c.props.each do |p| -%>
+    procedure <%= p.setter %>(<%= value_param(p) %>);
+<% if p.nullable? -%>
+    procedure <%= p.null_setter %>(AValue: Boolean);
+<% end -%>
+<% end -%>
+<% if c.declares_additional? -%>
+    function GetAdditionalProperties: TJsonNode;
+<% end -%>
+<% end -%>
+  public
+<% if needs_destructor?(c) -%>
+    destructor Destroy; override;
+<% end -%>
+    class function FromJson(ANode: TJsonNode): <%= c.name %><%= c.parent ? "; reintroduce" : "" %>;
+    function ToJson: TJsonNode<%= c.union_base? ? "; virtual" : (c.parent ? "; override" : "") %>;
+<% c.props.each do |p| -%>
+<% if p.doc -%>
+    // <%= p.doc %>
+<% end -%>
+    property <%= p.name %>: <%= p.type.pascal %> read <%= p.field %> write <%= p.setter %>;
+    property <%= p.has_name %>: Boolean read <%= p.has_field %> write <%= p.has_field %>;
+<% if p.nullable? -%>
+    property <%= p.null_name %>: Boolean read <%= p.null_field %> write <%= p.null_setter %>;
+<% end -%>
+<% end -%>
+<% if c.declares_additional? -%>
+    // Members the schema does not list; created on first read.
+    property AdditionalProperties: TJsonNode read GetAdditionalProperties;
+<% end -%>
+  end;

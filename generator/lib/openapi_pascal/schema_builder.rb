@@ -1,0 +1,433 @@
+# frozen_string_literal: true
+
+require "set"
+
+module OpenApiPascal
+  # Turns JSON schemas into ClassDef / ListDef / TypeRef descriptions.
+  class SchemaBuilder
+    Analysis = Struct.new(:ref, :schema, :nullable, :kind)
+
+    TRIVIAL_KEYS = %w[description title example examples nullable discriminator default deprecated
+                      readOnly writeOnly externalDocs x-enumDescriptions].freeze
+
+    # Names the generated units already use.
+    RESERVED_GLOBALS = %w[
+      TObject TJsonNode TJsonKind EJsonError TStringList TObjectList TInt64Array TDoubleArray
+      TBooleanArray TBytes THttpHeaders THttpRequest THttpResponse THttpTransport TApiClientBase
+      TApiClientOptions TQueryBuilder EApiError IsKnownMember JsonToStringList StringListToJson
+      JsonToInt64Array Int64ArrayToJson JsonToDoubleArray DoubleArrayToJson JsonToBooleanArray
+      BooleanArrayToJson ApiBoolToText ApiDoubleToText ApiJoinValues
+    ].freeze
+
+    attr_reader :classes, :lists, :enums, :notes, :globals, :class_prefix
+
+    def initialize(spec, class_prefix: "T", taken: [])
+      @spec = spec
+      @class_prefix = class_prefix
+      @globals = Naming::Scope.new(taken: RESERVED_GLOBALS + taken)
+      @classes = []
+      @lists = {}
+      @enums = []
+      @enum_done = {}
+      @component_classes = {}
+      @component_types = {}
+      @unions = {}
+      @notes = []
+      @filled = 0
+      @finalized = 0
+    end
+
+    def schemas
+      @spec.components("schemas")
+    end
+
+    # Registers every component schema. Call once, then use type_for for
+    # operation bodies, then complete.
+    def build
+      schemas.each do |name, raw|
+        a = analyze(raw)
+        next if a.kind == :ref
+
+        create_component_class(name, raw) if a.kind == :object
+      end
+      schemas.each do |name, raw|
+        a = analyze(raw)
+        next unless a.kind == :union
+
+        base = make_union(a.schema, name)
+        @component_classes[name] = base if base
+        note("#{name}: oneOf/anyOf without a usable discriminator, kept as TJsonNode") unless base
+      end
+      schemas.each_key { |name| component_type(name) }
+      complete
+    end
+
+    # Fills properties of classes found since the last call and assigns the
+    # Pascal member names.
+    def complete
+      while @filled < @classes.size
+        fill(@classes[@filled])
+        @filled += 1
+      end
+      while @finalized < @classes.size
+        finalize_names(@classes[@finalized])
+        @finalized += 1
+      end
+    end
+
+    # ---- analysis ---------------------------------------------------------
+
+    def null_schema?(schema)
+      schema.is_a?(Hash) && (schema["type"] == "null" || schema["enum"] == [nil] ||
+                             (schema.key?("const") && schema["const"].nil?))
+    end
+
+    def analyze(schema)
+      schema = {} unless schema.is_a?(Hash)
+      nullable = false
+      s = schema
+      guard = 0
+      loop do
+        guard += 1
+        raise Error, "schema nested too deeply" if guard > 60
+        return Analysis.new(s["$ref"], s, nullable || s["nullable"] == true, :ref) if s["$ref"]
+
+        nullable ||= s["nullable"] == true
+        if s["type"].is_a?(Array)
+          nullable ||= s["type"].include?("null")
+          rest = s["type"] - ["null"]
+          s = s.merge("type" => rest.empty? ? "null" : (rest.size == 1 ? rest.first : rest))
+        end
+        peeled = peel_union(s)
+        if peeled
+          nullable ||= peeled[:nullable]
+          s = peeled[:schema]
+          next if peeled[:again]
+        end
+        break
+      end
+      Analysis.new(nil, s, nullable, classify(s))
+    end
+
+    def classify(s)
+      return :object if s["allOf"].is_a?(Array)
+
+      members = s["oneOf"] || s["anyOf"]
+      return(union_info(s) ? :union : :json) if members.is_a?(Array)
+
+      props = s["properties"]
+      has_props = props.is_a?(Hash) && !props.empty?
+      case s["type"]
+      when "object" then has_props ? :object : :json
+      when "array" then :list
+      when "string" then :string
+      when "integer" then :int64
+      when "number" then :double
+      when "boolean" then :boolean
+      when nil
+        if has_props then :object
+        elsif string_enum(s) || s["const"].is_a?(String) then :string
+        else :json
+        end
+      else :json
+      end
+    end
+
+    # ---- types ------------------------------------------------------------
+
+    # +ctx+ is the Pascal name (without class prefix) used for inline classes
+    # and enum constants found while resolving this schema.
+    def type_for(schema, ctx)
+      a = analyze(schema)
+      if a.kind == :ref
+        return resolve_ref_type(a.ref, ctx).then { |t| t.with_nullable(a.nullable || t.nullable) }
+      end
+
+      s = a.schema
+      type =
+        case a.kind
+        when :object then TypeRef.of(:object, klass: inline_class(s, ctx))
+        when :union
+          base = make_union(s, nil)
+          if base
+            TypeRef.of(:object, klass: base)
+          else
+            note("#{ctx}: oneOf/anyOf union not mappable to classes, kept as TJsonNode")
+            TypeRef.of(:json, reason: "union without usable discriminator")
+          end
+        when :string
+          register_enum(s, ctx)
+          TypeRef.of(:string)
+        when :int64 then TypeRef.of(:int64)
+        when :double then TypeRef.of(:double)
+        when :boolean then TypeRef.of(:boolean)
+        when :list then list_type(s, ctx)
+        else TypeRef.of(:json, reason: json_reason(s))
+        end
+      type.with_nullable(a.nullable)
+    end
+
+    def resolve_ref_type(ref, ctx)
+      if ref.start_with?("#/components/schemas/")
+        name = @spec.ref_name(ref)
+        raise Error, "unresolved $ref #{ref}" unless schemas.key?(name)
+
+        component_type(name)
+      else
+        type_for(@spec.lookup(ref), ctx)
+      end
+    end
+
+    def component_type(name)
+      return @component_types[name] if @component_types.key?(name)
+
+      if (klass = @component_classes[name])
+        return @component_types[name] = TypeRef.of(:object, klass: klass)
+      end
+
+      @component_types[name] = TypeRef.of(:json, reason: "recursive alias")
+      @component_types[name] = type_for(schemas.fetch(name), Naming.pascal(name))
+    end
+
+    def list_type(schema, ctx)
+      items = schema["items"]
+      return TypeRef.of(:json, reason: "array without items") unless items.is_a?(Hash)
+
+      it = type_for(items, ctx)
+      if it.nullable && it.scalar?
+        return TypeRef.of(:json, reason: "array with nullable scalar items")
+      end
+
+      case it.kind
+      when :string then TypeRef.of(:list_string)
+      when :int64 then TypeRef.of(:list_int64)
+      when :double then TypeRef.of(:list_double)
+      when :boolean then TypeRef.of(:list_boolean)
+      when :object then TypeRef.of(:list_object, list: list_for(it.klass))
+      else TypeRef.of(:json, reason: "array of #{it.kind == :json ? 'free-form values' : it.kind}")
+      end
+    end
+
+    def list_for(klass)
+      @lists[klass.name] ||= ListDef.new(@globals.claim("#{@class_prefix}#{klass.base}List"), klass)
+    end
+
+    def json_reason(s)
+      if s["type"].is_a?(Array) then "mixed types #{s['type'].join('/')}"
+      elsif s["type"] == "object" || s["additionalProperties"] then "free-form object or map"
+      elsif s["oneOf"] || s["anyOf"] then "union"
+      elsif s["type"].nil? then "no type"
+      else "type #{s['type']}"
+      end
+    end
+
+    # ---- enums ------------------------------------------------------------
+
+    def string_enum(s)
+      values = s["enum"]
+      return nil unless values.is_a?(Array)
+
+      strings = values.compact
+      strings.all? { |v| v.is_a?(String) } && !strings.empty? ? strings : nil
+    end
+
+    def register_enum(s, ctx)
+      values = string_enum(s)
+      return unless values && !@enum_done[ctx]
+
+      @enum_done[ctx] = true
+      values.uniq.each do |value|
+        @enums << [@globals.claim("#{ctx}#{Naming.pascal(value.empty? ? 'Empty' : value)}"), value]
+      end
+    end
+
+    # ---- classes ----------------------------------------------------------
+
+    def create_component_class(name, raw)
+      base = Naming.pascal(name)
+      klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{base}"), base: base, schema: raw,
+                           kind: :object, props: [], doc: Pascal.comment_text(raw["description"]))
+      @classes << klass
+      @component_classes[name] = klass
+    end
+
+    def inline_class(schema, ctx)
+      klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{ctx}"), base: ctx, schema: schema,
+                           kind: :object, props: [], doc: Pascal.comment_text(schema["description"]))
+      @classes << klass
+      klass
+    end
+
+    # The class used for an inline object that is the body or result of an operation.
+    def class_for_inline(schema, ctx)
+      type_for(schema, ctx)
+    end
+
+    def collect_props(schema, acc = {}, req = Set.new, seen = [])
+      s = schema
+      if s.is_a?(Hash) && s["$ref"]
+        return [acc, req] if seen.include?(s["$ref"])
+
+        seen += [s["$ref"]]
+        s = @spec.resolve(s)
+      end
+      return [acc, req] unless s.is_a?(Hash)
+
+      Array(s["allOf"]).each { |member| collect_props(member, acc, req, seen) }
+      (s["properties"] || {}).each { |k, v| acc[k] = v }
+      req.merge(Array(s["required"]))
+      [acc, req]
+    end
+
+    def additional_false?(schema)
+      s = @spec.resolve(schema)
+      return false unless s.is_a?(Hash)
+
+      s["additionalProperties"] == false ||
+        (s["allOf"].is_a?(Array) && s["allOf"].all? { |m| additional_false?(m) })
+    end
+
+    def fill(klass)
+      return if klass.union_base?
+
+      props, req = collect_props(klass.schema)
+      klass.keep_additional = !additional_false?(klass.schema)
+      klass.props = props.map do |json, schema|
+        type = type_for(schema, "#{klass.base}#{Naming.pascal(json)}")
+        note("#{klass.base}.#{json}: kept as TJsonNode (#{type.reason})") if type.json?
+        Prop.new(json: json, schema: schema, required: req.include?(json), type: type,
+                 doc: description_of(schema))
+      end
+    end
+
+    def description_of(schema)
+      s = @spec.resolve(schema)
+      d = schema.is_a?(Hash) && schema["description"] ? schema["description"] : (s.is_a?(Hash) ? s["description"] : nil)
+      Pascal.comment_text(d)
+    end
+
+    # Pascal member names, assigned once parents are known.
+    def finalize_names(klass)
+      scope = Naming::Scope.new(members: true)
+      klass.props.each { |p| p.name = scope.claim(Naming.pascal(p.json)) }
+      %w[FAdditionalProperties GetAdditionalProperties].each { |n| scope.reserve(n) }
+      klass.props.each do |p|
+        p.field = scope.claim("F#{p.name}")
+        p.has_field = scope.claim("FHas#{p.name}")
+        p.setter = scope.claim("Set#{p.name}")
+        p.has_name = scope.claim("Has#{p.name}")
+        next unless p.nullable?
+
+        p.null_field = scope.claim("F#{p.name}IsNull")
+        p.null_setter = scope.claim("Set#{p.name}IsNull")
+        p.null_name = scope.claim("#{p.name}IsNull")
+      end
+      known = klass.props.map(&:json)
+      klass.known_const = known.empty? || !klass.keeps_additional? ? nil : @globals.claim("#{klass.base}Members")
+    end
+
+    # ---- unions -----------------------------------------------------------
+
+    # A discriminator description for a oneOf/anyOf of $refs, or nil.
+    def union_info(s)
+      members = s["oneOf"] || s["anyOf"]
+      return nil unless members.is_a?(Array)
+
+      members = members.reject { |m| null_schema?(m) }
+      return nil if members.size < 2 || !members.all? { |m| m.is_a?(Hash) && m["$ref"] }
+
+      names = members.map { |m| @spec.ref_name(m["$ref"]) }
+      return nil unless names.uniq.size == names.size && names.all? { |n| schemas.key?(n) }
+
+      disc = s["discriminator"]
+      prop = disc.is_a?(Hash) ? disc["propertyName"] : nil
+      value_for = {}
+      if prop
+        (disc["mapping"] || {}).each do |value, ref|
+          name = @spec.ref_name(ref)
+          value_for[name] ||= value if names.include?(name)
+        end
+        names.each { |n| value_for[n] ||= const_value(n, prop) || n }
+      else
+        prop = infer_discriminator(names)
+        return nil unless prop
+
+        names.each { |n| value_for[n] = const_value(n, prop) }
+      end
+      values = names.map { |n| value_for[n] }
+      return nil unless values.uniq.size == values.size
+
+      key = [prop, names.sort.map { |n| [n, value_for[n]] }].inspect
+      UnionInfo.new(prop: prop, member_names: names, values: values, key: key)
+    end
+
+    def const_value(schema_name, prop)
+      props, = collect_props({ "$ref" => "#/components/schemas/#{schema_name}" })
+      p = props[prop]
+      return nil unless p
+
+      p = @spec.resolve(p)
+      return p["const"] if p["const"].is_a?(String)
+
+      p["enum"].is_a?(Array) && p["enum"].size == 1 && p["enum"].first.is_a?(String) ? p["enum"].first : nil
+    end
+
+    def infer_discriminator(names)
+      first, = collect_props({ "$ref" => "#/components/schemas/#{names.first}" })
+      first.each_key do |prop|
+        values = names.map { |n| const_value(n, prop) }
+        return prop if values.none?(&:nil?) && values.uniq.size == values.size
+      end
+      nil
+    end
+
+    def make_union(s, base_name)
+      info = union_info(s)
+      return nil unless info
+      return @unions[info.key] if @unions.key?(info.key)
+
+      members = info.member_names.map { |n| @component_classes[n] }
+      return nil if members.any? { |c| c.nil? || c.parent || c.union_base? }
+
+      base = base_name ? Naming.pascal(base_name) : info.member_names.map { |n| Naming.pascal(n) }.join("Or")
+      klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{base}"), base: base, schema: s, kind: :union,
+                           props: [], union: info, doc: Pascal.comment_text(s["description"]))
+      info.members = info.values.zip(members)
+      members.each { |c| c.parent = klass }
+      @classes << klass
+      @unions[info.key] = klass
+    end
+
+    def note(text)
+      @notes << text unless @notes.include?(text)
+    end
+
+    private
+
+    # Removes a null branch from oneOf/anyOf, and single-member wrappers.
+    # Returns nil when nothing changed.
+    def peel_union(s)
+      %w[oneOf anyOf].each do |kw|
+        list = s[kw]
+        next unless list.is_a?(Array)
+
+        keep = list.reject { |m| null_schema?(m) }
+        had_null = keep.size != list.size
+        only_trivial = (s.keys - [kw] - TRIVIAL_KEYS).empty?
+        if keep.size == 1 && only_trivial
+          return { schema: keep.first.is_a?(Hash) ? keep.first : {}, nullable: had_null, again: true }
+        elsif keep.empty?
+          return { schema: { "type" => "null" }, nullable: true, again: false }
+        elsif had_null
+          return { schema: s.merge(kw => keep), nullable: true, again: false }
+        end
+      end
+      all_of = s["allOf"]
+      if all_of.is_a?(Array) && all_of.size == 1 && (s.keys - ["allOf"] - TRIVIAL_KEYS).empty?
+        return { schema: all_of.first, nullable: false, again: true }
+      end
+
+      nil
+    end
+  end
+end

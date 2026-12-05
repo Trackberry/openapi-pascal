@@ -1,0 +1,41 @@
+{ <%= l.name %> }
+
+class function <%= l.name %>.FromJson(ANode: TJsonNode): <%= l.name %>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> jkArray) then
+    Exit;
+  Result := <%= l.name %>.Create(True);
+  try
+    for I := 0 to ANode.Count - 1 do
+      Result.Add(<%= l.item.name %>.FromJson(ANode.Items(I)));
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
+end;
+
+function <%= l.name %>.ToJson: TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  for I := 0 to Count - 1 do
+    if Items[I] = nil then
+      Result.Add(TJsonNode.NewNull)
+    else
+      Result.Add(Items[I].ToJson);
+end;
+
+function <%= l.name %>.Add(AItem: <%= l.item.name %>): Integer;
+begin
+  Result := inherited Add(AItem);
+end;
+
+function <%= l.name %>.GetItem(AIndex: Integer): <%= l.item.name %>;
+begin
+  Result := <%= l.item.name %>(inherited Items[AIndex]);
+end;

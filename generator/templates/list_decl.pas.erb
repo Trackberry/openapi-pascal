@@ -1,0 +1,10 @@
+  // A list of <%= l.item.name %> (owns its items).
+  <%= l.name %> = class(TObjectList)
+  private
+    function GetItem(AIndex: Integer): <%= l.item.name %>;
+  public
+    class function FromJson(ANode: TJsonNode): <%= l.name %>;
+    function ToJson: TJsonNode;
+    function Add(AItem: <%= l.item.name %>): Integer; reintroduce;
+    property Items[AIndex: Integer]: <%= l.item.name %> read GetItem; default;
+  end;

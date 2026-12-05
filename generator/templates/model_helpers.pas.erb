@@ -1,0 +1,68 @@
+function IsKnownMember(const AName: string; const AKnown: array of string): Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := Low(AKnown) to High(AKnown) do
+    if AKnown[I] = AName then
+    begin
+      Result := True;
+      Exit;
+    end;
+end;
+<% { list_string: ["JsonToStringList", "StringListToJson", "TStringList", "AsString", "NewString"],
+     list_int64: ["JsonToInt64Array", "Int64ArrayToJson", "TInt64Array", "AsInt64", "NewInt64"],
+     list_double: ["JsonToDoubleArray", "DoubleArrayToJson", "TDoubleArray", "AsDouble", "NewDouble"],
+     list_boolean: ["JsonToBooleanArray", "BooleanArrayToJson", "TBooleanArray", "AsBoolean", "NewBoolean"] }.each do |kind, (reader, writer, type, as, make)| -%>
+<% next unless helper_kinds.include?(kind) -%>
+
+<% if kind == :list_string -%>
+function <%= reader %>(ANode: TJsonNode): <%= type %>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> jkArray) then
+    Exit;
+  Result := TStringList.Create;
+  try
+    for I := 0 to ANode.Count - 1 do
+      Result.Add(ANode.Items(I).<%= as %>);
+  except
+    Result.Free;
+    Result := nil;
+    raise;
+  end;
+end;
+
+function <%= writer %>(AList: <%= type %>): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  for I := 0 to AList.Count - 1 do
+    Result.Add(TJsonNode.<%= make %>(AList[I]));
+end;
+<% else -%>
+function <%= reader %>(ANode: TJsonNode): <%= type %>;
+var
+  I: Integer;
+begin
+  Result := nil;
+  if (ANode = nil) or (ANode.Kind <> jkArray) then
+    Exit;
+  SetLength(Result, ANode.Count);
+  for I := 0 to ANode.Count - 1 do
+    Result[I] := ANode.Items(I).<%= as %>;
+end;
+
+function <%= writer %>(const AValues: <%= type %>): TJsonNode;
+var
+  I: Integer;
+begin
+  Result := TJsonNode.NewArray;
+  for I := Low(AValues) to High(AValues) do
+    Result.Add(TJsonNode.<%= make %>(AValues[I]));
+end;
+<% end -%>
+<% end -%>

@@ -1,0 +1,157 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Unions", "version": "2026-01-01" },
+  "paths": {
+    "/shapes": {
+      "get": {
+        "operationId": "list_shapes",
+        "tags": ["Shapes"],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Drawing" }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/events": {
+      "get": {
+        "operationId": "get_event",
+        "tags": ["Shapes"],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Started" },
+                    { "$ref": "#/components/schemas/Stopped" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/loose": {
+      "get": {
+        "operationId": "get_loose",
+        "tags": ["Shapes"],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    { "$ref": "#/components/schemas/Node" },
+                    { "type": "string" }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Drawing": {
+        "type": "object",
+        "required": ["shapes"],
+        "properties": {
+          "shapes": {
+            "type": "array",
+            "items": {
+              "oneOf": [
+                { "$ref": "#/components/schemas/Circle" },
+                { "$ref": "#/components/schemas/Square" }
+              ],
+              "discriminator": {
+                "propertyName": "kind",
+                "mapping": {
+                  "round": "#/components/schemas/Circle",
+                  "boxy": "#/components/schemas/Square"
+                }
+              }
+            }
+          },
+          "background": {
+            "oneOf": [{ "$ref": "#/components/schemas/Circle" }, { "type": "null" }]
+          },
+          "extra": {
+            "oneOf": [{ "type": "string" }, { "type": "integer" }]
+          },
+          "root": { "$ref": "#/components/schemas/Node" }
+        }
+      },
+      "Circle": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string" },
+          "radius": { "type": "number" }
+        }
+      },
+      "Square": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string" },
+          "side": { "type": "number" }
+        }
+      },
+      "Started": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "const": "started" },
+          "at": { "type": ["string", "null"], "format": "date-time" }
+        }
+      },
+      "Stopped": {
+        "type": "object",
+        "properties": {
+          "type": { "type": "string", "enum": ["stopped"] },
+          "reason": { "type": "string" }
+        }
+      },
+      "Node": {
+        "type": "object",
+        "properties": {
+          "value": { "type": ["integer", "null"], "format": "int32" },
+          "children": { "type": "array", "items": { "$ref": "#/components/schemas/Node" } },
+          "parent": { "oneOf": [{ "$ref": "#/components/schemas/Node" }, { "type": "null" }] },
+          "mixed": { "type": ["string", "integer", "null"] },
+          "Id": { "type": "string" },
+          "ID": { "type": "string" },
+          "has_eta": { "type": "string" },
+          "eta": { "type": ["string", "null"] },
+          "type": { "type": "string" },
+          "class_name": { "type": "string" },
+          "free": { "type": "string" },
+          "2fa": { "type": "boolean" }
+        }
+      },
+      "Pet": {
+        "oneOf": [
+          { "$ref": "#/components/schemas/Cat" },
+          { "$ref": "#/components/schemas/Dog" }
+        ],
+        "discriminator": { "propertyName": "pet_type" }
+      },
+      "Cat": {
+        "type": "object",
+        "properties": { "pet_type": { "type": "string" }, "lives": { "type": "integer" } }
+      },
+      "Dog": {
+        "type": "object",
+        "properties": { "pet_type": { "type": "string" }, "bark": { "type": "boolean" } }
+      }
+    }
+  }
+}
