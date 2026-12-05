@@ -349,7 +349,6 @@ var
   CanRetry, TransportFailed: Boolean;
   I: Integer;
 begin
-  Result := nil;
   Req := THttpRequest.Create;
   try
     Req.Method := UpperCase(Method);

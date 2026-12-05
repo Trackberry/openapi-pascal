@@ -13,7 +13,6 @@ begin
       Result.Add(<%= l.item.name %>.FromJson(ANode.Items(I)));
   except
     Result.Free;
-    Result := nil;
     raise;
   end;
 end;
@@ -31,7 +30,6 @@ begin
         Result.Add(AList[I].ToJson);
   except
     Result.Free;
-    Result := nil;
     raise;
   end;
 end;

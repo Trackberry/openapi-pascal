@@ -61,9 +61,9 @@ class ModelsTest < Minitest::Test
   def test_builders_free_their_node_when_a_write_raises
     to = method_impl(@models, "function TNewPet.ToJson")
     assert_has to, "  try\n"
-    assert_has to, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
+    assert_has to, "  except\n    Result.Free;\n    raise;\n  end;"
     list = method_impl(@models, "function PetListToJson")
-    assert_has list, "  except\n    Result.Free;\n    Result := nil;\n    raise;\n  end;"
+    assert_has list, "  except\n    Result.Free;\n    raise;\n  end;"
     assert_has to, "OpenApi.Json.Int64ArrayToJson(FLuckyNumbers)"
     refute_has @models, "StringListToJson"
     assert_has @models, "OpenApi.Json.StringArrayToJson(FAliases)"
