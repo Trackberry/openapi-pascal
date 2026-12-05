@@ -1,0 +1,107 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Chain",
+    "version": "1"
+  },
+  "paths": {
+    "/a": {
+      "get": {
+        "operationId": "get_a",
+        "tags": [
+          "A"
+        ],
+        "responses": {
+          "200": {
+            "description": "ok",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Holder"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Holder": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Base"
+            }
+          }
+        }
+      },
+      "Base": {
+        "type": "object",
+        "required": [
+          "t"
+        ],
+        "properties": {
+          "t": {
+            "type": "string"
+          },
+          "a": {
+            "type": "string"
+          }
+        },
+        "discriminator": {
+          "propertyName": "t",
+          "mapping": {
+            "b": "#/components/schemas/Mid",
+            "c": "#/components/schemas/Leaf",
+            "x": "#/components/schemas/Stray"
+          }
+        }
+      },
+      "Mid": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Base"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "m": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
+      },
+      "Leaf": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Mid"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "l": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
+      },
+      "Stray": {
+        "type": "object",
+        "properties": {
+          "t": {
+            "type": "string"
+          },
+          "s": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

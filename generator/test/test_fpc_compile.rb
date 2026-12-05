@@ -294,6 +294,45 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # allOf chains: Base <- Mid <- Leaf, with the discriminator on Base. Leaf derives from Mid, and
+  # Base dispatches straight to Leaf.
+  def test_allof_chain_round_trips_with_the_most_derived_class
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("chain31.json"), unit_prefix: "Ch").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Ch.Models, Ch.Api;
+        var H: THolder; N, Back: TJsonNode; B: TBase;
+        begin
+          N := TJsonNode.Parse('{"items":[{"t":"c","a":"x","m":2,"l":true},{"t":"b","a":"y","m":3},' +
+            '{"t":"x","a":"z","s":"w"},{"t":"zzz","a":"q"}]}');
+          H := THolder.FromJson(N);
+          if not (H.Items[0] is TLeaf) then Halt(2);
+          if not (H.Items[1] is TMid) then Halt(3);
+          if H.Items[1].ClassType <> TMid then Halt(4);
+          if H.Items[2].ClassType <> TBase then Halt(5);
+          if H.Items[3].ClassType <> TBase then Halt(6);
+          if TLeaf(H.Items[0]).M <> 2 then Halt(7);
+          if not TLeaf(H.Items[0]).L then Halt(8);
+          if H.Items[0].A <> 'x' then Halt(9);
+          if not TLeaf.InheritsFrom(TMid) then Halt(10);
+          Back := H.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(11); end;
+          Back.Free; H.Free; N.Free;
+          B := TLeaf.Create;
+          B.T := 'c'; TLeaf(B).M := 1; TLeaf(B).L := False;
+          Back := B.ToJson;
+          if Back.ToJson <> '{"t":"c","m":1,"l":false}' then begin Writeln(Back.ToJson); Halt(12); end;
+          Back.Free; B.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   # No schemas, no paths: no empty type sections.
   def test_specs_without_paths_or_schemas_compile
     [[{}, {}], [{ "A" => { "type" => "object", "properties" => { "x" => { "type" => "integer" } } } }, {}]].each do |schemas, paths|

@@ -194,3 +194,20 @@ class DiscriminatorsTest < Minitest::Test
     refute_has method_impl(models, "class function TBase.FromJson"), "Alias"
   end
 end
+
+class AllOfChainTest < Minitest::Test
+  include TestHelper
+
+  def test_chain_derives_level_by_level_and_base_dispatches_to_every_level
+    models, _api, gen = generate(fixture_spec("chain31.json"), unit_prefix: "Ch")
+    assert_has models, "  TMid = class(TBase)"
+    assert_has models, "  TLeaf = class(TMid)"
+    base = method_impl(models, "class function TBase.FromJson")
+    assert_has base, "Result := TLeaf.FromJson(ANode);"
+    assert_has base, "Result := TMid.FromJson(ANode);"
+    refute_has models, "  TLeaf = class(TObject)"
+    assert_equal 1, gen.notes.count { |n| n.include?("Stray") }
+    assert_has gen.notes.join, "not wired as a subclass"
+  end
+end
+

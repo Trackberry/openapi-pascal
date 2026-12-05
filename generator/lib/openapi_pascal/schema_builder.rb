@@ -377,8 +377,10 @@ module OpenApiPascal
     end
 
     # allOf inheritance: a schema with properties and a discriminator, and schemas that list it in
-    # their allOf. The base class dispatches on the discriminator; subclasses derive from it and
-    # declare only what the base does not.
+    # their allOf, directly or through other such schemas (A <- B <- C). The base class dispatches
+    # on the discriminator, straight to the most derived class a value names; subclasses derive from
+    # their allOf parent and declare only what it does not. A mapped schema that cannot be wired
+    # becomes a generator note instead of silently reading as the base.
     def wire_inheritance
       children = Hash.new { |h, k| h[k] = [] }
       schemas.each do |name, raw|
@@ -398,8 +400,45 @@ module OpenApiPascal
         base = @component_classes[name]
         next if base.nil? || base.union_base? || base.dispatching?
 
-        kids = children[name].uniq.select { |n| inheritable?(base, @component_classes[n]) }
-        wire_children(base, disc, kids) unless kids.empty?
+        tree = descendants(name, base, children)
+        wire_children(base, disc, tree) unless tree.empty?
+        note_unwired_mapping(name, base, disc, tree)
+      end
+    end
+
+    # Schemas that derive from +root_name+ through allOf, however many levels deep, as
+    # [[name, parent name], ...] with every parent listed before its children. Only schemas
+    # that can really derive from their parent are kept (and, through them, their own
+    # descendants): a subtree hanging off a schema that cannot be wired is dropped, because
+    # its classes would not descend from the base.
+    def descendants(root_name, base, children)
+      out = []
+      seen = { root_name => true }
+      queue = [root_name]
+      until queue.empty?
+        parent_name = queue.shift
+        children[parent_name].uniq.each do |n|
+          next if seen[n]
+          next unless inheritable?(base, @component_classes[n])
+
+          seen[n] = true
+          out << [n, parent_name]
+          queue << n
+        end
+      end
+      out
+    end
+
+    def note_unwired_mapping(name, base, disc, tree)
+      return if !tree.empty? && !base.dispatching? # wire_children already said why
+
+      wired = tree.map(&:first)
+      (disc["mapping"] || {}).each_value do |ref|
+        target = @spec.ref_name(ref)
+        next if target == name || wired.include?(target) || !@component_classes[target]
+
+        note("#{base.base}: discriminator mapping #{target} is not wired as a subclass " \
+             "(it must derive from #{name} through allOf and not have another base), so it is read as #{base.base}")
       end
     end
 
@@ -415,8 +454,9 @@ module OpenApiPascal
       true
     end
 
-    def wire_children(base, disc, kids)
+    def wire_children(base, disc, tree)
       prop = disc["propertyName"]
+      kids = tree.map(&:first)
       pairs = []
       (disc["mapping"] || {}).each do |value, ref|
         name = @spec.ref_name(ref)
@@ -431,7 +471,7 @@ module OpenApiPascal
       info = UnionInfo.new(prop: prop, member_names: kids, pairs: pairs, key: "allof:#{base.base}")
       info.members = pairs.map { |value, n| [value, @component_classes[n]] }
       base.union = info
-      kids.each { |n| @component_classes[n].parent = base }
+      tree.each { |n, parent_name| @component_classes[n].parent = @component_classes[parent_name] }
     end
 
     def const_value(schema_name, prop)
