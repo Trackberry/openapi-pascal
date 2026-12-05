@@ -1,0 +1,63 @@
+<%= header -%>
+<% unless skipped.empty? -%>
+//
+// Operations the generator did not map (no method is generated for them):
+<% skipped_lines.each do |line| -%>
+//   <%= line %>
+<% end -%>
+//
+<% end -%>
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+unit <%= unit_name %>;
+
+interface
+
+uses
+  SysUtils, Classes, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, <%= models_unit %>;
+
+type
+<% params_defs.each do |d| -%>
+<%= Templates.render("params_decl.pas", self, d: d) -%>
+
+<% end -%>
+<% apis.each do |api| -%>
+<%= Templates.render("api_decl.pas", self, api: api) -%>
+
+<% end -%>
+implementation
+
+function ApiBoolToText(AValue: Boolean): string;
+begin
+  if AValue then
+    Result := 'true'
+  else
+    Result := 'false';
+end;
+
+function ApiDoubleToText(AValue: Double): string;
+begin
+  Result := FormatDoubleInvariant(AValue);
+end;
+
+function ApiJoinValues(AList: TStrings; const ASeparator: string): string;
+var
+  I: Integer;
+begin
+  Result := '';
+  for I := 0 to AList.Count - 1 do
+  begin
+    if I > 0 then
+      Result := Result + ASeparator;
+    Result := Result + AList[I];
+  end;
+end;
+
+<% params_defs.each do |d| -%>
+<%= Templates.render("params_impl.pas", self, d: d) -%>
+
+<% end -%>
+<% apis.each do |api| -%>
+<%= Templates.render("api_impl.pas", self, api: api) -%>
+
+<% end -%>
+end.

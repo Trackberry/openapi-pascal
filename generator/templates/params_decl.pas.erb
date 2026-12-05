@@ -1,0 +1,33 @@
+  // Optional parameters of <%= d.operation %>; leave unset to omit.
+  <%= d.name %> = class
+  private
+<% d.props.each do |p| -%>
+    <%= p.field %>: <%= p.type.kind == :list_string ? "TStringList" : p.type.pascal %>;
+<% next if p.type.kind == :list_string -%>
+    <%= p.has_field %>: Boolean;
+<% end -%>
+<% d.props.each do |p| -%>
+<% if p.type.kind == :list_string -%>
+    function <%= p.getter %>: Boolean;
+<% else -%>
+    procedure <%= p.setter %>(<%= value_param(p) %>);
+<% end -%>
+<% end -%>
+  public
+<% if d.props.any? { |p| p.type.kind == :list_string } -%>
+    constructor Create;
+    destructor Destroy; override;
+<% end -%>
+<% d.props.each do |p| -%>
+<% if p.doc -%>
+    // <%= p.doc %>
+<% end -%>
+<% if p.type.kind == :list_string -%>
+    property <%= p.name %>: TStringList read <%= p.field %>;
+    property <%= p.has_name %>: Boolean read <%= p.getter %>;
+<% else -%>
+    property <%= p.name %>: <%= p.type.pascal %> read <%= p.field %> write <%= p.setter %>;
+    property <%= p.has_name %>: Boolean read <%= p.has_field %> write <%= p.has_field %>;
+<% end -%>
+<% end -%>
+  end;
