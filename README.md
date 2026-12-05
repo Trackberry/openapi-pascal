@@ -20,8 +20,8 @@ generator/exe/openapi-pascal --input openapi.json --output src/generated --unit-
 | Option | Meaning |
 | --- | --- |
 | `--input FILE` | The description, `.json`, `.yaml` or `.yml`. Only local `$ref`s are followed. |
-| `--output DIR` | Where `<Prefix>.Models.pas` and `<Prefix>.Api.pas` go. |
-| `--unit-prefix NAME` | Unit name prefix (`Trackberry` gives `Trackberry.Models`, `Trackberry.Api`, `TTrackberry<Tag>Api`). |
+| `--output DIR` | Where `<Prefix>.Models.pas` and one `<Prefix>.Api.<Tag>.pas` per tag go. |
+| `--unit-prefix NAME` | Unit name prefix (`Trackberry` gives `Trackberry.Models`, `Trackberry.Api.<Tag>`, `TTrackberry<Tag>Api`). |
 | `--class-prefix T` | Prefix of the model classes (default `T`). |
 | `--runtime-namespace NAME` | Unit name prefix of the runtime the generated code uses (default `OpenApi`, giving `OpenApi.Json`, ...). Use it with the `runtime` subcommand below. |
 | `--header-comment TEXT` | Extra comment lines under the "generated, do not edit" header. |
@@ -43,7 +43,7 @@ What you get, in short:
 
 - **Models**: one class per schema with a property, a `Has<Prop>` flag and, for nullable properties (`type: [X, "null"]`, `nullable: true`, `oneOf: [{$ref}, {type: null}]`), a `<Prop>IsNull` flag. `FromJson`/`ToJson` round-trip, unknown members are kept in `AdditionalProperties`. Inline objects become `<Parent><Prop>` classes, `allOf` is flattened. String enums become enumerated types with an unknown member first (`TShipmentStatus = (ssUnknown, ssInTransit, ...)`, members prefixed with the type's initials) next to a `<Prop>Text` string that keeps unlisted values round-tripping, plus `ShipmentStatusToText`/`ShipmentStatusFromText`. `date-time` is a `TDateTime` (UTC) and `date` a `TDate`, each with `<Prop>Text` and a read-only `<Prop>IsValid` (an invalid string keeps its text, the value is 0, and `ToJson` writes the text back). Arrays of objects are `TObjectList<TFoo>` and arrays of scalars `TArray<string>`/`TArray<Int64>`/... Everything is documented with XMLDoc. A parent owns the objects assigned to its properties.
 - **Unions**: `oneOf`/`anyOf` of `$ref`s with a discriminator (an explicit `propertyName`/`mapping`, or a property that is a `const` or one-value enum in every member) become a base class plus one subclass per member; the base `FromJson` dispatches and keeps an unknown value as a plain base object. Any other union is a raw `TJsonNode`.
-- **API**: one class per first tag, one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
+- **API**: one unit and one class per first tag (`Trackberry.Api.Shipments` holds `TTrackberryShipmentsApi` and the parameter classes of its operations; operations without a tag go to `<Prefix>.Api.Default`), a method per operation named from `operationId`. one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
 - **Skipped**: operations with a request body that is not JSON (`multipart/form-data`) get no method and are listed in a comment at the top of the API unit.
 - Pascal is case-insensitive, so identifiers are made unique ignoring case (`Id`, `ID` become `Id`, `Id2`); reserved words and `TObject` members get a trailing underscore (`Type_`, `ClassName_`); names starting with a digit get an `N` prefix.
 
@@ -69,6 +69,10 @@ The Pascal units in `runtime/` compile unchanged with Free Pascal 3.2.2 and Delp
 
 - OpenSSL 3.x (or 1.1) shared libraries: `libssl.so.3` / `libcrypto.so.3` on Linux (package `libssl3`, present on current distributions), `libssl.3.dylib` / `libcrypto.3.dylib` on macOS (`brew install openssl@3`). FPC 3.2.2's own `openssl` unit only knows names up to OpenSSL 1.1; the transport adds the `.3` names before first use, so no `-dev` symlink is needed. On macOS it also looks in the Homebrew (`/opt/homebrew/opt/openssl@3/lib`, `/usr/local/opt/openssl@3/lib`) and MacPorts directories; set `OpenSslLibDir` (unit `OpenApi.Http.FpHttp`) to use another directory.
 - A CA bundle. Certificates and host names are verified (the stock `fphttpclient` of FPC 3.2.2 verifies nothing). The system store is used (OpenSSL's default paths, plus `/etc/ssl/cert.pem` and the usual distro bundle files, and `SSL_CERT_FILE`/`SSL_CERT_DIR`); `CaFile` and `CaPath` on the transport replace it (either one alone is fine). If verification cannot be set up, the request raises `EHttpTransportError` rather than connecting unverified.
+
+### Transports
+
+`DefaultTransport` picks WinHTTP on Windows (no OpenSSL), `TFpHttpTransport` on Free Pascal elsewhere and `OpenApi.Http.NetHttp` (`TNetHttpTransport`, on `System.Net.HttpClient`) on Delphi for macOS, iOS, Android and Linux, so FireMonkey apps work out of the box. `TNetHttpTransport` is Delphi only and can also be created on Windows: add `OpenApi.Http.NetHttp` to the `uses` clause. Its connect and response timeouts need Delphi 10.2 Tokyo; on Seattle and Berlin the platform default applies. It is not compiled by this repository's CI (Free Pascal only).
 
 ### `TFpHttpTransport` on Windows
 

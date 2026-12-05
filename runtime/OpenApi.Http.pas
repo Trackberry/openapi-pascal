@@ -77,8 +77,8 @@ type
     procedure Execute(Request: THttpRequest; Response: THttpResponse); virtual; abstract;
   end;
 
-{ WinHTTP on Windows, fphttpclient on Free Pascal elsewhere; the caller owns the
-  result. Raises Exception when the platform has no built-in transport. }
+{ WinHTTP on Windows, fphttpclient on Free Pascal elsewhere, System.Net.HttpClient on
+  Delphi for macOS, iOS, Android and Linux; the caller owns the result. }
 function DefaultTransport: THttpTransport;
 
 { ASCII-only lower-casing (locale independent), used for header names. }
@@ -93,6 +93,9 @@ uses
 {$IFDEF FPC}
 uses
   OpenApi.Http.FpHttp;
+{$ELSE}
+uses
+  OpenApi.Http.NetHttp;
 {$ENDIF}
 {$ENDIF}
 
@@ -292,8 +295,7 @@ begin
 {$IFDEF FPC}
   Result := TFpHttpTransport.Create;
 {$ELSE}
-  raise Exception.Create('No built-in HTTP transport for this platform; pass your own THttpTransport');
-  Result := nil;
+  Result := TNetHttpTransport.Create;
 {$ENDIF}
 {$ENDIF}
 end;
