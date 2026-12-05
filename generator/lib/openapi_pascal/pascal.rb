@@ -5,8 +5,8 @@ module OpenApiPascal
   module Pascal
     module_function
 
-    # A Pascal string expression for +text+, ASCII only (non-ASCII and control
-    # characters become #nnn UTF-16 code units). Long strings are split into
+    # A Pascal string expression for +text+, ASCII only (control characters
+    # become #nn, non-ASCII characters WideChar(n) UTF-16 code units). Long strings are split into
     # several literals joined with + so no source line gets near the old
     # 1023 character limit of Delphi.
     def string_expr(text, indent: 4, chunk: 120)
@@ -20,24 +20,56 @@ module OpenApiPascal
       parts.join(" +\n#{pad}")
     end
 
+    # Printable ASCII and control characters become quoted text and #nn
+    # (below 128 the byte and the code point agree). Everything else becomes
+    # WideChar(n) UTF-16 code units joined with +: FPC reads #nnn below 256 as
+    # a byte in the source code page, so '#233' would not be U+00E9 there,
+    # while WideChar(233) means the same code unit on FPC and Delphi, and is
+    # still a constant expression.
     def literal(text)
-      tokens = []
+      tokens = [] # [:text, "ab"], [:code, 10] or [:wide, 233]
       buffer = +""
       flush = lambda do
-        tokens << "'#{buffer}'" unless buffer.empty?
+        tokens << [:text, buffer] unless buffer.empty?
         buffer = +""
       end
       text.each_char do |ch|
         code = ch.ord
         if code >= 32 && code <= 126
           buffer << (ch == "'" ? "''" : ch)
+        elsif code < 128
+          flush.call
+          tokens << [:code, code]
         else
           flush.call
-          utf16(code).each { |unit| tokens << "##{unit}" }
+          utf16(code).each { |unit| tokens << [:wide, unit] }
         end
       end
       flush.call
-      tokens.join
+      join_tokens(tokens)
+    end
+
+    # Quoted text and #nn tokens that touch form one Pascal literal ('a'#10'b');
+    # WideChar calls are added with +. A leading WideChar gets '' + so the
+    # constant is a string, not a Char.
+    def join_tokens(tokens)
+      pieces = []
+      tokens.each do |kind, value|
+        if kind == :wide
+          pieces << "WideChar(#{value})"
+        else
+          chunk = kind == :text ? "'#{value}'" : "##{value}"
+          if pieces.last && !pieces.last.start_with?("WideChar")
+            pieces[-1] = pieces.last + chunk
+          else
+            pieces << chunk
+          end
+        end
+      end
+      return "''" if pieces.empty?
+
+      pieces.unshift("''") if pieces.first.start_with?("WideChar")
+      pieces.join(" + ")
     end
 
     def utf16(code)

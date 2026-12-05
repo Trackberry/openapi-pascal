@@ -10,10 +10,12 @@ class PascalTest < Minitest::Test
     assert_equal "''", Pascal.string_expr("")
   end
 
-  def test_non_ascii_and_control_characters_become_char_codes
-    assert_equal "'a'#233'b'", Pascal.string_expr("aéb")
+  def test_non_ascii_becomes_widechar_and_control_characters_char_codes
+    assert_equal "'a' + WideChar(233) + 'b'", Pascal.string_expr("aéb")
     assert_equal "'a'#10'b'", Pascal.string_expr("a\nb")
-    assert_equal "#55357#56832", Pascal.string_expr("\u{1F600}")
+    assert_equal "'' + WideChar(55357) + WideChar(56832)", Pascal.string_expr("\u{1F600}")
+    assert_equal "'#1'#10", Pascal.string_expr("#1\n")
+    assert_equal "'' + WideChar(8364)", Pascal.string_expr("€")
   end
 
   def test_long_strings_are_split_into_short_literals

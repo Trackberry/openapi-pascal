@@ -30,13 +30,14 @@ class FpcCompileTest < Minitest::Test
     File.write(File.join(dir, "Probe.pas"), program)
     build = File.join(dir, "build")
     FileUtils.mkdir_p(build)
-    args = [fpc, "-MDELPHIUNICODE", "-Fu#{RUNTIME}", *prefix_dirs.map { |d| "-Fu#{d}" }, "-FE#{build}", "-FU#{build}",
+    args = [fpc, "-MDELPHIUNICODE", "-gh", "-Fu#{RUNTIME}", *prefix_dirs.map { |d| "-Fu#{d}" }, "-FE#{build}", "-FU#{build}",
             File.join(dir, "Probe.pas")]
     out, status = Open3.capture2e(*args)
     assert status.success?, "fpc failed:\n#{out.lines.grep(/Error|Fatal/).first(10).join}"
     run_out, run_status = Open3.capture2e(File.join(build, "Probe"))
     assert run_status.success?, "probe failed (#{run_status.exitstatus}): #{run_out}"
-    run_out
+    assert_match(/^0 unfreed memory blocks/, run_out, "probe leaked memory (heaptrc):\n#{run_out}")
+    run_out.split(/^Heap dump by heaptrc/).first.to_s
   end
 
   def test_union_fixture_compiles_and_round_trips
@@ -67,6 +68,46 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # FPC reads #233 as a byte in the source code page; the generated literals
+  # must name the UTF-16 code unit instead, so non-ASCII names bind.
+  def test_non_ascii_names_values_and_discriminators_bind
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("unicode31.json"), unit_prefix: "Uni").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Uni.Models, Uni.Api;
+        var M: TMenu; N, Back: TJsonNode;
+        begin
+          N := TJsonNode.Parse('{"caf\\u00e9":"au lait","size":"cr\\u00e8me",' +
+            '"pastry":{"t\\u00fcp":"\\u00fc","apples":3}}');
+          M := TMenu.FromJson(N);
+          if not M.HasCaf then Halt(2);
+          if M.Caf <> 'au lait' then Halt(3);
+          if M.Size <> 'cr' + WideChar(232) + 'me' then Halt(4);
+          if M.Size <> MenuSizeCrMe then Halt(5);
+          if not (M.Pastry is TStrudel) then Halt(7);
+          Back := M.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(8); end;
+          Back.Free; M.Free; N.Free;
+          N := TJsonNode.Parse('{"size":"\\ud83d\\ude00 smile"}');
+          M := TMenu.FromJson(N);
+          if M.Size <> MenuSizeSmile then Halt(11);
+          M.Free; N.Free;
+          N := TJsonNode.Parse('{"t\\u00fcp":"\\u00e9\\ud83d\\ude00","layers":2}');
+          M := TMenu.Create;
+          M.Pastry := TPastry.FromJson(N);
+          if not (M.Pastry is TCroissant) then Halt(9);
+          if TCroissant(M.Pastry).Layers <> 2 then Halt(10);
+          M.Free; N.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   def test_mini_fixture_compiles
     Dir.mktmpdir do |dir|
       gen_dir = File.join(dir, "gen")
@@ -75,11 +116,13 @@ class FpcCompileTest < Minitest::Test
         program Probe;
         {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
         uses SysUtils, OpenApi.Json, Mini.Models, Mini.Api;
-        var P: TNewPet;
+        var P: TNewPet; J: TJsonNode;
         begin
           P := TNewPet.Create;
           P.Name := 'Rex'; P.NickNameIsNull := True; P.Status := NewPetStatusOnHold;
-          Writeln(P.ToJson.ToJson);
+          J := P.ToJson;
+          Writeln(J.ToJson);
+          J.Free;
           P.Free;
         end.
       PAS
@@ -97,12 +140,14 @@ class FpcCompileTest < Minitest::Test
         program Probe;
         {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
         uses SysUtils, OpenApi.Json, Trackberry.Models, Trackberry.Api;
-        var S: TShipment;
+        var S: TShipment; N, J: TJsonNode;
         begin
-          S := TShipment.FromJson(TJsonNode.Parse('{"id":"shp_1","vessel_tracking":null,"extra":1}'));
+          N := TJsonNode.Parse('{"id":"shp_1","vessel_tracking":null,"extra":1}');
+          S := TShipment.FromJson(N);
           if not S.VesselTrackingIsNull then Halt(2);
-          Writeln(S.ToJson.ToJson);
-          S.Free;
+          J := S.ToJson;
+          Writeln(J.ToJson);
+          J.Free; S.Free; N.Free;
         end.
       PAS
       assert_equal '{"id":"shp_1","vessel_tracking":null,"extra":1}', compile_and_run(dir, program, [gen_dir]).strip

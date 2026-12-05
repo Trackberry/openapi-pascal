@@ -56,7 +56,7 @@ class GeneratorTest < Minitest::Test
       "city" => { "type" => "string", "enum" => ["Z\u00fcrich"] }
     } })
     models, = generate(spec)
-    assert_has models, "'Z'#252'rich'"
+    assert_has models, "'Z' + WideChar(252) + 'rich'"
     assert models.ascii_only?
   end
 
