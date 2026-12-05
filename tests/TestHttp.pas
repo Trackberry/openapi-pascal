@@ -11,7 +11,7 @@ uses
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
   OpenApi.Http.FpHttp,
 {$ENDIF}{$ENDIF}
-  SysUtils, OpenApi.Json, OpenApi.Http, TestHarness;
+  SysUtils, Classes, OpenApi.Json, OpenApi.Hash, OpenApi.Http, TestHarness;
 
 procedure TestHeaders;
 var
@@ -272,39 +272,87 @@ begin
     (Pos('error 12157', L) > 0);
 end;
 
-{ badssl.com now and then resets a connection for reasons unrelated to certificates, so
-  retry until the answer is a certificate verdict: the connection must be refused for
-  that reason, never succeed. }
+var
+  { Set once every attempt against badssl.com ended in a network error: the other probes
+    skip at once instead of each waiting out its own retries (a blackholed host would
+    otherwise eat the CI job's time limit). }
+  BadsslUnreachable: Boolean = False;
+
+{ 0 = certificate verdict, 1 = network trouble (socket errors, a handshake that died without
+  certificate detail, WinHTTP connect/timeout codes), 2 = a local failure of ours (TLS setup,
+  missing OpenSSL, any other WinHTTP error): never a skip. }
+function ClassifyFailure(const Msg: string): Integer;
+var
+  I: Integer;
+const
+  NetCodes: array[0..3] of string = ('error 12002', 'error 12007', 'error 12029', 'error 12030');
+begin
+  if (Pos('TLS setup failed', Msg) = 1) or (Pos('TLS verification unavailable', Msg) = 1) or
+    (Pos('TLS unavailable', Msg) = 1) then
+    Result := 2
+  else if IsCertificateFailure(Msg) then
+    Result := 0
+  else if Pos('TLS handshake failed', Msg) = 1 then
+    Result := 1
+  else if Pos('TLS ', Msg) = 1 then
+    Result := 2
+  else if Pos('WinHttp', Msg) > 0 then
+  begin
+    Result := 2;
+    for I := 0 to High(NetCodes) do
+      if Pos(NetCodes[I], LowerCase(Msg)) > 0 then
+        Result := 1;
+  end
+  else
+    Result := 1;
+end;
+
+{ Asks for Url, up to 5 attempts with 1, 2, 4 and 8 seconds between them. badssl.com now and
+  then drops connections for reasons that have nothing to do with certificates, so only a
+  verdict ends the loop early. Result: 1 = the request succeeded, 0 = rejected for a certificate
+  reason, 2 = failed locally, -1 = every attempt failed with a network error (Msg has the last). }
+function TlsVerdict(T: THttpTransport; const Url: string; out Msg: string): Integer;
+var
+  Attempt: Integer;
+begin
+  Result := -1;
+  Msg := '';
+  if BadsslUnreachable then
+  begin
+    Msg := 'badssl.com was unreachable in an earlier test';
+    Exit;
+  end;
+  for Attempt := 1 to 5 do
+  begin
+    if Attempt > 1 then
+      Sleep(1000 shl (Attempt - 2));
+    if not TransportRejects(T, Url, Msg) then
+    begin
+      Result := 1;
+      Exit;
+    end;
+    case ClassifyFailure(Msg) of
+      0: begin Result := 0; Exit; end;
+      2: begin Result := 2; Exit; end;
+    end;
+  end;
+  BadsslUnreachable := True;
+end;
+
 procedure CheckTlsRejected(const Url: string);
 var
   T: THttpTransport;
-  Msg, LastMsg: string;
-  Attempt: Integer;
-  Rejected, Done: Boolean;
+  Msg: string;
 begin
   T := DefaultTransport;
   try
-    Done := False;
-    LastMsg := '';
-    for Attempt := 1 to 5 do
-    begin
-      Rejected := TransportRejects(T, Url, Msg);
-      if not Rejected then
-      begin
-        Check(False, 'bad certificate was accepted: ' + Url);
-        Done := True;
-        Break;
-      end;
-      LastMsg := Msg;
-      if IsCertificateFailure(Msg) then
-      begin
-        Check(True, 'bad certificate rejected: ' + Url);
-        Done := True;
-        Break;
-      end;
+    case TlsVerdict(T, Url, Msg) of
+      1: Check(False, 'bad certificate was accepted: ' + Url);
+      0: Check(True, 'bad certificate rejected: ' + Url);
+      2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+    else
+      Skip('no certificate verdict for ' + Url + ' (network? last error: ' + Msg + ')');
     end;
-    if not Done then
-      Check(False, 'no certificate verdict for ' + Url + ' (last error: ' + LastMsg + ')');
   finally
     T.Free;
   end;
@@ -332,26 +380,18 @@ procedure TestTlsValid;
 var
   T: THttpTransport;
   Msg: string;
-  Attempt: Integer;
-  Ok: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
   T := DefaultTransport;
   try
-    Ok := False;
-    Msg := '';
-    for Attempt := 1 to 5 do
-    begin
-      if not TransportRejects(T, 'https://badssl.com/', Msg) then
-      begin
-        Ok := True;
-        Break;
-      end;
-      if IsCertificateFailure(Msg) then
-        Break; // a real verdict against a valid certificate: do not retry
+    case TlsVerdict(T, 'https://badssl.com/', Msg) of
+      1: Check(True, 'valid certificate accepted');
+      0: Check(False, 'valid certificate rejected: ' + Msg);
+      2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+    else
+      Skip('badssl.com unreachable (last error: ' + Msg + ')');
     end;
-    Check(Ok, 'valid certificate accepted: ' + Msg);
   finally
     T.Free;
   end;
@@ -363,7 +403,7 @@ var
   T: TFpHttpTransport;
   Msg: string;
   Attempt: Integer;
-  Ok: Boolean;
+  Done: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
@@ -371,14 +411,38 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.CaFile := '/nonexistent/ca.pem';
-    Ok := False;
-    for Attempt := 1 to 5 do
-      if TransportRejects(T, 'https://badssl.com/', Msg) and (Pos('CA certificates', Msg) > 0) then
+    Done := False;
+    Msg := 'badssl.com was unreachable in an earlier test';
+    if not BadsslUnreachable then
+      for Attempt := 1 to 5 do
       begin
-        Ok := True;
-        Break;
+        if Attempt > 1 then
+          Sleep(1000 shl (Attempt - 2));
+        if not TransportRejects(T, 'https://badssl.com/', Msg) then
+        begin
+          Check(False, 'missing CaFile connected anyway');
+          Done := True;
+          Break;
+        end;
+        if Pos('CA certificates', Msg) > 0 then
+        begin
+          Check(True, 'missing CaFile fails closed');
+          Done := True;
+          Break;
+        end;
+        if ClassifyFailure(Msg) = 2 then
+        begin
+          Check(False, 'missing CaFile failed for another local reason: ' + Msg);
+          Done := True;
+          Break;
+        end;
       end;
-    Check(Ok, 'missing CaFile fails closed: ' + Msg);
+    if not Done then
+    begin
+      if not BadsslUnreachable then
+        BadsslUnreachable := True;
+      Skip('missing CaFile: no verdict (network? last error: ' + Msg + ')');
+    end;
   finally
     T.Free;
   end;
@@ -386,16 +450,123 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.InsecureSkipVerify := True;
-    Ok := False;
-    for Attempt := 1 to 5 do
-      if not TransportRejects(T, 'https://self-signed.badssl.com/', Msg) then
-      begin
-        Ok := True;
-        Break;
-      end;
-    Check(Ok, 'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
+    case TlsVerdict(T, 'https://self-signed.badssl.com/', Msg) of
+      1: Check(True, 'InsecureSkipVerify accepts a self-signed certificate');
+      0: Check(False, 'InsecureSkipVerify still verified: ' + Msg);
+      2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+    else
+      Skip('InsecureSkipVerify: self-signed.badssl.com unreachable (last error: ' + Msg + ')');
+    end;
   finally
     T.Free;
+  end;
+end;
+
+{ True for a c_rehash directory: it holds <hash>.0 entries. }
+function HasHashedCerts(const Dir: string): Boolean;
+var
+  SR: TSearchRec;
+begin
+  Result := FindFirst(Dir + '/*.0', faAnyFile, SR) = 0;
+  FindClose(SR);
+end;
+
+procedure TestTlsCaFileAndPath;
+var
+  T: TFpHttpTransport;
+  Msg, Bundle, Dir, Other: string;
+  Pem: AnsiString;
+  FS: TFileStream;
+  I: Integer;
+const
+  Bundles: array[0..3] of string = ('/etc/ssl/cert.pem', '/etc/ssl/certs/ca-certificates.crt',
+    '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/ca-bundle.pem');
+  Dirs: array[0..1] of string = ('/etc/ssl/certs', '/etc/pki/tls/certs');
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  Bundle := '';
+  for I := 0 to High(Bundles) do
+    if FileExists(Bundles[I]) then
+    begin
+      Bundle := Bundles[I];
+      Break;
+    end;
+  if Bundle = '' then
+    Skip('no system CA bundle file found')
+  else
+  begin
+    T := TFpHttpTransport.Create;
+    try
+      T.CaFile := Bundle;
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(True, 'CaFile alone accepts a valid certificate');
+        0: Check(False, 'CaFile alone rejected a valid certificate: ' + Msg);
+        2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+      else
+        Skip('CaFile: badssl.com unreachable (last error: ' + Msg + ')');
+      end;
+    finally
+      T.Free;
+    end;
+    // a bundle with an unrelated CA only: the chain cannot be built, so it is rejected
+    Other := GetTempDir + 'openapi-pascal-unrelated-ca-' + NewUuidV4 + '.pem';
+    Pem := AnsiString(
+      '-----BEGIN CERTIFICATE-----' + #10 +
+      'MIIBbjCCARSgAwIBAgIUdpHsLRUWEKbGsQSs3zwlew8jxiIwCgYIKoZIzj0EAwIw' + #10 +
+      'HDEaMBgGA1UEAwwRVW5yZWxhdGVkIFRlc3QgQ0EwIBcNMjYxMjA1MDc1ODEyWhgP' + #10 +
+      'MjEyNjExMTEwNzU4MTJaMBwxGjAYBgNVBAMMEVVucmVsYXRlZCBUZXN0IENBMFkw' + #10 +
+      'EwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEK6jI/k8GOn3OJJS7B2Ls1iPtj79kyDh4' + #10 +
+      'MtnzDG8qZgZ5muRRY/oYglvhtjl24zWDk5R+Ss4DndnWUooVx3DQsaMyMDAwHQYD' + #10 +
+      'VR0OBBYEFIdo2iRLBNIZ5/c2qURn9fK8BC/9MA8GA1UdEwEB/wQFMAMBAf8wCgYI' + #10 +
+      'KoZIzj0EAwIDSAAwRQIgbGEm7/9tWRUjtPGDUx9nXTLRYuVghB8tOJxOgJjxcLIC' + #10 +
+      'IQDW7ZaeHDTaJtFiu6suMmGH6yYurdGY82JvBgO9lofp4Q==' + #10 +
+      '-----END CERTIFICATE-----' + #10);
+    FS := TFileStream.Create(Other, fmCreate);
+    try
+      FS.WriteBuffer(Pem[1], Length(Pem));
+    finally
+      FS.Free;
+    end;
+    T := TFpHttpTransport.Create;
+    try
+      T.CaFile := Other;
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(False, 'CaFile with an unrelated CA accepted the certificate');
+        0: Check(True, 'CaFile with an unrelated CA rejects');
+        2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+      else
+        Skip('CaFile unrelated CA: no verdict (last error: ' + Msg + ')');
+      end;
+    finally
+      T.Free;
+      DeleteFile(Other);
+    end;
+  end;
+  Dir := '';
+  for I := 0 to High(Dirs) do
+    if HasHashedCerts(Dirs[I]) then
+    begin
+      Dir := Dirs[I];
+      Break;
+    end;
+  if Dir = '' then
+    Skip('no hashed CA directory found')
+  else
+  begin
+    T := TFpHttpTransport.Create;
+    try
+      T.CaPath := Dir;
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(True, 'CaPath alone accepts a valid certificate');
+        0: Check(False, 'CaPath alone rejected a valid certificate: ' + Msg);
+        2: Check(False, 'failed locally, not a certificate verdict: ' + Msg);
+      else
+        Skip('CaPath: badssl.com unreachable (last error: ' + Msg + ')');
+      end;
+    finally
+      T.Free;
+    end;
   end;
 end;
 {$ENDIF}{$ENDIF}
@@ -418,6 +589,7 @@ begin
   RunTest('tls accepts valid certificate', TestTlsValid);
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
   RunTest('tls fphttp options', TestTlsFpOptions);
+  RunTest('tls fphttp CaFile and CaPath', TestTlsCaFileAndPath);
 {$ENDIF}{$ENDIF}
 end;
 

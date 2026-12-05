@@ -153,6 +153,49 @@ class FpcCompileTest < Minitest::Test
     end
   end
 
+  # Method parameters named like unit qualifiers (openapi, SysUtils, Classes, Contnrs) or the
+  # unit's helper routines must not shadow what the method bodies call.
+  def test_parameters_named_like_qualifiers_and_helpers_compile
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("shadow31.json"), unit_prefix: "Sh").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, Sh.Models, Sh.Api;
+        type
+          TStub = class(OpenApi.Http.THttpTransport)
+          public
+            Url: string;
+            procedure Execute(Request: OpenApi.Http.THttpRequest; Response: OpenApi.Http.THttpResponse); override;
+          end;
+        procedure TStub.Execute(Request: OpenApi.Http.THttpRequest; Response: OpenApi.Http.THttpResponse);
+        begin
+          Url := Request.Url;
+          Response.StatusCode := 200;
+          Response.Headers.Add('Content-Type', 'application/json');
+          Response.Body := OpenApi.Json.StringToUtf8Bytes('{"name":"n"}');
+        end;
+        var T: TStub; O: OpenApi.Client.TApiClientOptions; C: OpenApi.Client.TApiClientBase; A: TShThingsApi; R: TThing;
+          Tags: OpenApi.Types.TStringArray;
+        begin
+          T := TStub.Create;
+          O := OpenApi.Client.TApiClientOptions.Create;
+          O.BaseUrl := 'http://x';
+          C := OpenApi.Client.TApiClientBase.Create(O, T, False);
+          A := TShThingsApi.Create(C);
+          SetLength(Tags, 2); Tags[0] := 'a'; Tags[1] := 'b';
+          R := A.GetThing('c', 'o', 5, True, Tags, False, 1.5, 7, 't', 'h', 'u');
+          if R.Name <> 'n' then Halt(2);
+          if Pos('openapi=o', T.Url) = 0 then begin Writeln(T.Url); Halt(3); end;
+          R.Free; A.Free; C.Free; O.Free; T.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
   # A property write that raises must not leak the half built node. (The runtime's NewDouble(NaN)
   # cannot be used to provoke it: it crashes on FPC/arm64 instead of raising EJsonError.)
   def test_to_json_frees_the_result_when_a_property_write_raises
@@ -249,6 +292,93 @@ class FpcCompileTest < Minitest::Test
       PAS
       assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
     end
+  end
+
+  # allOf chains: Base <- Mid <- Leaf, with the discriminator on Base. Leaf derives from Mid, and
+  # Base dispatches straight to Leaf.
+  def test_allof_chain_round_trips_with_the_most_derived_class
+    Dir.mktmpdir do |dir|
+      gen_dir = File.join(dir, "gen")
+      OpenApiPascal::Generator.new(fixture_spec("chain31.json"), unit_prefix: "Ch").write(gen_dir)
+      program = <<~PAS
+        program Probe;
+        {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+        uses SysUtils, OpenApi.Json, Ch.Models, Ch.Api;
+        var H: THolder; N, Back: TJsonNode; B: TBase;
+        begin
+          N := TJsonNode.Parse('{"items":[{"t":"c","a":"x","m":2,"l":true},{"t":"b","a":"y","m":3},' +
+            '{"t":"x","a":"z","s":"w"},{"t":"zzz","a":"q"}],' +
+            '"mids":[{"t":"c","a":"x","m":2,"l":true},{"t":"b","m":1}]}');
+          H := THolder.FromJson(N);
+          if not (H.Items[0] is TLeaf) then Halt(2);
+          if not (H.Items[1] is TMid) then Halt(3);
+          if H.Items[1].ClassType <> TMid then Halt(4);
+          if H.Items[2].ClassType <> TBase then Halt(5);
+          if H.Items[3].ClassType <> TBase then Halt(6);
+          if TLeaf(H.Items[0]).M <> 2 then Halt(7);
+          if not TLeaf(H.Items[0]).L then Halt(8);
+          if H.Items[0].A <> 'x' then Halt(9);
+          if not TLeaf.InheritsFrom(TMid) then Halt(10);
+          if H.Mids.Count <> 2 then Halt(13);
+          if not (H.Mids[0] is TLeaf) then Halt(14);
+          if H.Mids[1].ClassType <> TMid then Halt(15);
+          Back := H.ToJson;
+          if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(11); end;
+          Back.Free; H.Free; N.Free;
+          B := TLeaf.Create;
+          B.T := 'c'; TLeaf(B).M := 1; TLeaf(B).L := False;
+          Back := B.ToJson;
+          if Back.ToJson <> '{"t":"c","m":1,"l":false}' then begin Writeln(Back.ToJson); Halt(12); end;
+          Back.Free; B.Free;
+          Writeln('ok');
+        end.
+      PAS
+      assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+    end
+  end
+
+  # Mid has a discriminator of its own below Base's: the same classes whatever order the
+  # schemas are in, Base reaches Leaf and Mid dispatches to Leaf too.
+  def test_nested_discriminators_in_both_schema_orders
+    [false, true].each do |reversed|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        spec = nested_chain_spec(reversed)
+        OpenApiPascal::Generator.new(spec, unit_prefix: "Ne").write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, OpenApi.Json, Ne.Models, Ne.Api;
+          var H: THolder; N, Back: TJsonNode;
+          begin
+            N := TJsonNode.Parse('{"items":[{"t":"c","m":2,"l":true},{"t":"b","m":3}],"mids":[{"t":"c","l":false},{"t":"b"}]}');
+            H := THolder.FromJson(N);
+            if not (H.Items[0] is TLeaf) then Halt(2);
+            if H.Items[1].ClassType <> TMid then Halt(3);
+            if not (H.Mids[0] is TLeaf) then Halt(4);
+            if H.Mids[1].ClassType <> TMid then Halt(5);
+            Back := H.ToJson;
+            if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(6); end;
+            Back.Free; H.Free; N.Free;
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
+    end
+  end
+
+  def nested_chain_spec(reversed)
+    src = JSON.parse(File.read(File.join(TestHelper::FIXTURES, "chain31.json")))
+    schemas = src["components"]["schemas"]
+    schemas.delete("Stray")
+    schemas["Base"]["discriminator"]["mapping"].delete("x")
+    schemas["Mid"]["discriminator"] = { "propertyName" => "t", "mapping" => { "c" => "#/components/schemas/Leaf" } }
+    schemas["Holder"]["properties"]["mids"] = { "type" => "array", "items" => { "$ref" => "#/components/schemas/Mid" } }
+    if reversed
+      src["components"]["schemas"] = schemas.to_a.reverse.to_h
+    end
+    OpenApiPascal::Spec.new(src)
   end
 
   # No schemas, no paths: no empty type sections.

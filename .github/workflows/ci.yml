@@ -55,6 +55,13 @@ jobs:
       - name: Unit tests
         run: FPC=fpc sh scripts/test.sh
 
+      # OpenApi.Http.FpHttp must keep compiling with FPC on Windows (compile only).
+      - name: Compile the FPC HTTP transport
+        run: |
+          mkdir -p build/fphttp-check
+          printf '%s\n' '{$MODE DELPHIUNICODE}' 'program FpHttpCheck;' 'uses OpenApi.Http, OpenApi.Http.FpHttp;' 'var T: THttpTransport;' 'begin' '  T := TFpHttpTransport.Create;' '  T.Free;' 'end.' > build/fphttp-check/FpHttpCheck.pas
+          fpc -MDELPHIUNICODE -Sh -vewn -Furuntime -FEbuild/fphttp-check -FUbuild/fphttp-check build/fphttp-check/FpHttpCheck.pas
+
       - name: HTTP smoke test against a local server
         run: |
           if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
