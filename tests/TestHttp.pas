@@ -1,0 +1,424 @@
+{$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+unit TestHttp;
+
+interface
+
+procedure RunHttpTests;
+
+implementation
+
+uses
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+  OpenApi.Http.FpHttp,
+{$ENDIF}{$ENDIF}
+  SysUtils, OpenApi.Json, OpenApi.Http, TestHarness;
+
+procedure TestHeaders;
+var
+  H: THttpHeaders;
+begin
+  H := THttpHeaders.Create;
+  try
+    H.Add('Content-Type', 'text/plain');
+    H.Add('X-A', '1');
+    H.Add('x-a', '2');
+    CheckEqualStr('text/plain', H.Value('content-type'), 'case-insensitive lookup');
+    CheckEqualStr('1', H.Value('X-A'), 'first value wins');
+    CheckEqualInt(3, H.Count, 'count keeps duplicates');
+    CheckEqualStr('x-a', H.Names(2), 'original name case kept');
+    CheckEqualStr('2', H.Values(2), 'values by index');
+    H.SetValue('X-A', '3');
+    CheckEqualInt(2, H.Count, 'SetValue replaces all');
+    CheckEqualStr('3', H.Value('x-A'), 'new value');
+    Check(H.Has('CONTENT-TYPE'), 'Has');
+    H.Remove('content-TYPE');
+    Check(not H.Has('Content-Type'), 'Remove');
+    CheckEqualStr('', H.Value('missing'), 'absent gives empty');
+  finally
+    H.Free;
+  end;
+end;
+
+procedure TestHeadersKeepNonAnsiText;
+var
+  H, C: THttpHeaders;
+  Name, Val: string;
+begin
+  Name := 'X-' + #$4E2D#$6587;
+  Val := 'na' + #$00EF + 've ' + #$4E2D#$6587 + ' ' + #$D83D#$DE00;
+  H := THttpHeaders.Create;
+  C := THttpHeaders.Create;
+  try
+    H.Add(Name, Val);
+    H.Add('X-Emoji', #$D83D#$DE00);
+    CheckEqualStr(Val, H.Value(Name), 'CJK header value kept');
+    CheckEqualStr(Name, H.Names(0), 'CJK header name kept');
+    CheckEqualStr(#$D83D#$DE00, H.Values(1), 'emoji header value kept');
+    C.Assign(H);
+    CheckEqualStr(Val, C.Values(0), 'Assign keeps it');
+    H.Add('X-' + #$4E2D#$6590, 'other');
+    Check(H.Has('X-' + #$4E2D#$6590), 'different non-ANSI names stay distinct');
+    CheckEqualStr('other', H.Value('X-' + #$4E2D#$6590), 'its value');
+    CheckEqualStr(Val, H.Value(Name), 'first one unchanged');
+  finally
+    C.Free;
+    H.Free;
+  end;
+end;
+
+procedure TestHeadersManyEntries;
+var
+  H: THttpHeaders;
+  I: Integer;
+begin
+  H := THttpHeaders.Create;
+  try
+    for I := 0 to 49 do
+      H.Add('X-' + IntToStr(I), IntToStr(I * 2));
+    CheckEqualInt(50, H.Count, 'count');
+    H.Remove('X-10');
+    H.Remove('x-20');
+    CheckEqualInt(48, H.Count, 'two removed');
+    CheckEqualStr('X-11', H.Names(10), 'order kept after removal');
+    CheckEqualStr('98', H.Value('X-49'), 'last value');
+    H.Clear;
+    CheckEqualInt(0, H.Count, 'cleared');
+    H.Add('A', 'b');
+    CheckEqualStr('b', H.Value('a'), 'usable after Clear');
+  finally
+    H.Free;
+  end;
+end;
+
+function AddRejected(H: THttpHeaders; const Name, Value: string): Boolean;
+begin
+  Result := False;
+  try
+    H.Add(Name, Value);
+  except
+    on EArgumentException do Result := True;
+  end;
+end;
+
+procedure TestHeaderInjectionRejected;
+var
+  H: THttpHeaders;
+begin
+  H := THttpHeaders.Create;
+  try
+    Check(AddRejected(H, 'X-A', 'v' + #13#10 + 'X-Injected: 1'), 'CRLF in value');
+    Check(AddRejected(H, 'X-A', 'v' + #10 + 'X-Injected: 1'), 'LF in value');
+    Check(AddRejected(H, 'X-A', 'v' + #13), 'CR in value');
+    Check(AddRejected(H, 'X-A' + #13#10 + 'X-B', 'v'), 'CRLF in name');
+    Check(AddRejected(H, 'X-A' + #10, 'v'), 'LF in name');
+    Check(AddRejected(H, 'X:A', 'v'), 'colon in name');
+    Check(AddRejected(H, '', 'v'), 'empty name');
+    CheckEqualInt(0, H.Count, 'nothing was added');
+    H.Add('X-Ok', 'tab' + #9 + 'and space is fine');
+    try
+      H.SetValue('X-Ok', 'bad' + #13#10 + 'X-B: 1');
+      Check(False, 'SetValue must reject CRLF');
+    except
+      on EArgumentException do Check(True, 'SetValue rejects CRLF');
+    end;
+    CheckEqualStr('tab' + #9 + 'and space is fine', H.Value('X-Ok'), 'failed SetValue keeps the old value');
+    CheckEqualInt(1, H.Count, 'count unchanged');
+  finally
+    H.Free;
+  end;
+end;
+
+procedure TestRequestResponseDefaults;
+var
+  Req: THttpRequest;
+  Resp: THttpResponse;
+begin
+  Req := THttpRequest.Create;
+  Resp := THttpResponse.Create;
+  try
+    Check(Req.Headers <> nil, 'request headers');
+    Check(Req.TimeoutMs = 100000, 'default timeout');
+    Resp.Body := StringToUtf8Bytes('caf' + #$00E9 + #$D83D#$DE00);
+    CheckEqualStr('caf' + #$00E9 + #$D83D#$DE00, Resp.BodyText, 'BodyText decodes UTF-8');
+  finally
+    Req.Free;
+    Resp.Free;
+  end;
+end;
+
+procedure TestTransportErrorFlag;
+var
+  E: EHttpTransportError;
+begin
+  E := EHttpTransportError.CreateTransport('x', True);
+  try
+    Check(E.IsTimeout, 'timeout flag');
+    CheckEqualStr('x', E.Message, 'message');
+  finally
+    E.Free;
+  end;
+end;
+
+{$IFDEF FPC}
+procedure TestFpHttpSmoke;
+var
+  Url: string;
+  T: THttpTransport;
+  Req: THttpRequest;
+  Resp: THttpResponse;
+begin
+  Url := GetEnvironmentVariable('OPENAPI_PASCAL_HTTP_URL');
+  if Url = '' then
+  begin
+    Skip('OPENAPI_PASCAL_HTTP_URL not set');
+    Exit;
+  end;
+  T := DefaultTransport;
+  Req := THttpRequest.Create;
+  Resp := THttpResponse.Create;
+  try
+    Req.Method := 'GET';
+    Req.Url := Url;
+    Req.TimeoutMs := 10000;
+    Req.Headers.Add('Accept', '*/*');
+    T.Execute(Req, Resp);
+    Check((Resp.StatusCode >= 200) and (Resp.StatusCode < 300),
+      'GET ' + Url + ' returned ' + IntToStr(Resp.StatusCode));
+    Check(Resp.Headers.Count > 0, 'response headers parsed');
+  finally
+    Resp.Free;
+    Req.Free;
+    T.Free;
+  end;
+end;
+
+procedure TestFpHttpConnectionRefused;
+var
+  T: THttpTransport;
+  Req: THttpRequest;
+  Resp: THttpResponse;
+  Raised: Boolean;
+begin
+  T := DefaultTransport;
+  Req := THttpRequest.Create;
+  Resp := THttpResponse.Create;
+  try
+    Req.Method := 'GET';
+    Req.Url := 'http://127.0.0.1:1/';
+    Req.TimeoutMs := 3000;
+    Raised := False;
+    try
+      T.Execute(Req, Resp);
+    except
+      on EHttpTransportError do Raised := True;
+    end;
+    Check(Raised, 'connection refused maps to EHttpTransportError');
+  finally
+    Resp.Free;
+    Req.Free;
+    T.Free;
+  end;
+end;
+{$ENDIF}
+
+{ ---- TLS verification (needs the network): OPENAPI_PASCAL_TLS_TESTS=1 ---- }
+
+function TlsTestsEnabled: Boolean;
+begin
+  Result := GetEnvironmentVariable('OPENAPI_PASCAL_TLS_TESTS') = '1';
+  if not Result then
+    Skip('OPENAPI_PASCAL_TLS_TESTS not set');
+end;
+
+{ Returns True when the request raised EHttpTransportError. }
+function TransportRejects(T: THttpTransport; const Url: string; out Msg: string): Boolean;
+var
+  Req: THttpRequest;
+  Resp: THttpResponse;
+begin
+  Req := THttpRequest.Create;
+  Resp := THttpResponse.Create;
+  try
+    Req.Method := 'GET';
+    Req.Url := Url;
+    Req.TimeoutMs := 20000;
+    Result := False;
+    Msg := '';
+    try
+      T.Execute(Req, Resp);
+    except
+      on E: EHttpTransportError do
+      begin
+        Result := True;
+        Msg := E.Message;
+      end;
+    end;
+  finally
+    Resp.Free;
+    Req.Free;
+  end;
+end;
+
+{ True when the message is a certificate rejection (OpenSSL text, or the WinHTTP
+  secure-failure codes) and not just a network hiccup. }
+function IsCertificateFailure(const Msg: string): Boolean;
+var
+  L: string;
+begin
+  L := LowerCase(Msg);
+  Result := (Pos('certificate', L) > 0) or (Pos('error 12175', L) > 0) or
+    (Pos('error 12037', L) > 0) or (Pos('error 12038', L) > 0) or
+    (Pos('error 12044', L) > 0) or (Pos('error 12045', L) > 0) or
+    (Pos('error 12157', L) > 0);
+end;
+
+{ badssl.com now and then resets a connection for reasons unrelated to certificates, so
+  retry until the answer is a certificate verdict: the connection must be refused for
+  that reason, never succeed. }
+procedure CheckTlsRejected(const Url: string);
+var
+  T: THttpTransport;
+  Msg, LastMsg: string;
+  Attempt: Integer;
+  Rejected, Done: Boolean;
+begin
+  T := DefaultTransport;
+  try
+    Done := False;
+    LastMsg := '';
+    for Attempt := 1 to 5 do
+    begin
+      Rejected := TransportRejects(T, Url, Msg);
+      if not Rejected then
+      begin
+        Check(False, 'bad certificate was accepted: ' + Url);
+        Done := True;
+        Break;
+      end;
+      LastMsg := Msg;
+      if IsCertificateFailure(Msg) then
+      begin
+        Check(True, 'bad certificate rejected: ' + Url);
+        Done := True;
+        Break;
+      end;
+    end;
+    if not Done then
+      Check(False, 'no certificate verdict for ' + Url + ' (last error: ' + LastMsg + ')');
+  finally
+    T.Free;
+  end;
+end;
+
+procedure TestTlsExpired;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://expired.badssl.com/');
+end;
+
+procedure TestTlsSelfSigned;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://self-signed.badssl.com/');
+end;
+
+procedure TestTlsWrongHost;
+begin
+  if TlsTestsEnabled then
+    CheckTlsRejected('https://wrong.host.badssl.com/');
+end;
+
+procedure TestTlsValid;
+var
+  T: THttpTransport;
+  Msg: string;
+  Attempt: Integer;
+  Ok: Boolean;
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  T := DefaultTransport;
+  try
+    Ok := False;
+    Msg := '';
+    for Attempt := 1 to 5 do
+    begin
+      if not TransportRejects(T, 'https://badssl.com/', Msg) then
+      begin
+        Ok := True;
+        Break;
+      end;
+      if IsCertificateFailure(Msg) then
+        Break; // a real verdict against a valid certificate: do not retry
+    end;
+    Check(Ok, 'valid certificate accepted: ' + Msg);
+  finally
+    T.Free;
+  end;
+end;
+
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+procedure TestTlsFpOptions;
+var
+  T: TFpHttpTransport;
+  Msg: string;
+  Attempt: Integer;
+  Ok: Boolean;
+begin
+  if not TlsTestsEnabled then
+    Exit;
+  // a CA file that does not exist: fail closed, never connect unverified
+  T := TFpHttpTransport.Create;
+  try
+    T.CaFile := '/nonexistent/ca.pem';
+    Ok := False;
+    for Attempt := 1 to 5 do
+      if TransportRejects(T, 'https://badssl.com/', Msg) and (Pos('CA certificates', Msg) > 0) then
+      begin
+        Ok := True;
+        Break;
+      end;
+    Check(Ok, 'missing CaFile fails closed: ' + Msg);
+  finally
+    T.Free;
+  end;
+  // InsecureSkipVerify is the explicit opt-out
+  T := TFpHttpTransport.Create;
+  try
+    T.InsecureSkipVerify := True;
+    Ok := False;
+    for Attempt := 1 to 5 do
+      if not TransportRejects(T, 'https://self-signed.badssl.com/', Msg) then
+      begin
+        Ok := True;
+        Break;
+      end;
+    Check(Ok, 'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
+  finally
+    T.Free;
+  end;
+end;
+{$ENDIF}{$ENDIF}
+
+procedure RunHttpTests;
+begin
+  RunTest('http headers', TestHeaders);
+  RunTest('http headers keep non-ANSI text', TestHeadersKeepNonAnsiText);
+  RunTest('http headers many entries', TestHeadersManyEntries);
+  RunTest('http header injection rejected', TestHeaderInjectionRejected);
+  RunTest('http request and response', TestRequestResponseDefaults);
+  RunTest('http transport error flag', TestTransportErrorFlag);
+{$IFDEF FPC}
+  RunTest('fphttp connection refused', TestFpHttpConnectionRefused);
+  RunTest('fphttp smoke (OPENAPI_PASCAL_HTTP_URL)', TestFpHttpSmoke);
+{$ENDIF}
+  RunTest('tls rejects expired certificate', TestTlsExpired);
+  RunTest('tls rejects self-signed certificate', TestTlsSelfSigned);
+  RunTest('tls rejects wrong host name', TestTlsWrongHost);
+  RunTest('tls accepts valid certificate', TestTlsValid);
+{$IFDEF FPC}{$IFNDEF MSWINDOWS}
+  RunTest('tls fphttp options', TestTlsFpOptions);
+{$ENDIF}{$ENDIF}
+end;
+
+end.

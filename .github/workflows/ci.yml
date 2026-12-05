@@ -1,0 +1,71 @@
+name: CI
+
+# The runtime test suite with Free Pascal on Linux (fphttpclient transport) and
+# on Windows (WinHTTP transport), each also hitting a local HTTP server and a
+# public HTTPS URL through the default transport. Delphi itself is not
+# available on hosted runners: the code sticks to the subset both compilers
+# accept (see CONTRACT.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+env:
+  HTTPS_SMOKE_URL: https://trackberry.com/api/v1/openapi.json
+
+jobs:
+  runtime:
+    name: Runtime (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install Free Pascal (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q fpc
+
+      - name: Install Free Pascal (Windows)
+        if: runner.os == 'Windows'
+        uses: gcarreno/setup-lazarus@v3
+        with:
+          lazarus-version: stable
+
+      - name: Free Pascal version
+        run: fpc -iV
+
+      - name: Unit tests
+        run: FPC=fpc sh scripts/test.sh
+
+      - name: HTTP smoke test against a local server
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then py=python; else py=python3; fi
+          "$py" -m http.server 8765 --bind 127.0.0.1 > "$RUNNER_TEMP/http.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:8765/ && break; sleep 1; done
+          OPENAPI_PASCAL_HTTP_URL=http://127.0.0.1:8765/README.md ./build/RuntimeTests
+
+      - name: HTTPS smoke test
+        run: OPENAPI_PASCAL_HTTP_URL="$HTTPS_SMOKE_URL" ./build/RuntimeTests
+
+      # Bad certificates (expired, self-signed, wrong host name) must be rejected and
+      # a good one accepted, through the default transport (OpenSSL on Linux, WinHTTP on Windows).
+      - name: TLS certificate verification tests
+        run: OPENAPI_PASCAL_TLS_TESTS=1 ./build/RuntimeTests
