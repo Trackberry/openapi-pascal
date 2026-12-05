@@ -321,7 +321,7 @@ begin
     if (FText[I] = '.') or (FText[I] = 'e') or (FText[I] = 'E') then
       raise EJsonError.Create(ErrorText('JSON number is not an integer: ' + FText));
   try
-    Result := StrToInt64(AnsiString(FText));
+    Result := TextToInt64(FText);
   except
     on EConvertError do
       raise EJsonError.Create(ErrorText('JSON number is out of Int64 range: ' + FText));
@@ -487,7 +487,7 @@ begin
         if Length(Result.FNames) = Result.FChildren.Count then
           SetLength(Result.FNames, Result.FChildren.Count * 2 + 4);
         Result.FNames[Result.FChildren.Count] := FNames[I];
-        Result.FChildren.Add(TJsonNode(FChildren[I]).Clone);
+        Result.FChildren.Add(FChildren[I].Clone);
       end;
   end;
 end;
@@ -508,7 +508,7 @@ begin
         for I := 0 to FChildren.Count - 1 do
         begin
           if I > 0 then BufAppendChar(Buf, Len, ',');
-          TJsonNode(FChildren[I]).WriteTo(Buf, Len);
+          FChildren[I].WriteTo(Buf, Len);
         end;
         BufAppendChar(Buf, Len, ']');
       end;
@@ -520,7 +520,7 @@ begin
           if I > 0 then BufAppendChar(Buf, Len, ',');
           BufAppendQuoted(Buf, Len, FNames[I]);
           BufAppendChar(Buf, Len, ':');
-          TJsonNode(FChildren[I]).WriteTo(Buf, Len);
+          FChildren[I].WriteTo(Buf, Len);
         end;
         BufAppendChar(Buf, Len, '}');
       end;

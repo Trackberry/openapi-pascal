@@ -49,6 +49,11 @@ function FormatIsoDate(Value: TDate): string;
   locale. BooleanToText is 'true' or 'false'; DoubleToText is
   FormatDoubleInvariant; JoinValues joins with Separator ('' for an empty array). }
 function Int64ToText(Value: Int64): string;
+{ Text to integer. FPC's StrToInt64/StrToIntDef/StrToInt take AnsiString even in Delphi mode
+  (a cast to AnsiString on Delphi would be warning W1057), so go through these. }
+function TextToInt64(const S: string): Int64;
+function TextToInt(const S: string): Integer;
+function TextToIntDef(const S: string; Default: Integer): Integer;
 function BooleanToText(Value: Boolean): string;
 function DoubleToText(Value: Double): string;
 function JoinValues(const Values: TArray<string>; const Separator: string): string;
@@ -79,7 +84,7 @@ uses
 {$IFDEF MSWINDOWS}
   Winapi.Windows,
 {$ENDIF}
-  System.Math;
+  System.Math, System.DateUtils;
 {$ENDIF}
 
 function ErrorText(const S: string): TExceptionText;
@@ -268,7 +273,7 @@ begin
   for I := 1 to K - 1 do
     if Raw[I] <> '.' then
       Digits := Digits + Char(Raw[I]);
-  Exp10 := StrToInt(Copy(Raw, K + 1, MaxInt));
+  Exp10 := TextToInt(string(Copy(Raw, K + 1, MaxInt)));
   while (Length(Digits) > 1) and (Digits[Length(Digits)] = '0') do
     Delete(Digits, Length(Digits), 1);
   Result := Build(Digits, Exp10);
@@ -360,7 +365,7 @@ begin
 end;
 {$ELSE}
 begin
-  Result := Now;
+  Result := TTimeZone.Local.ToUniversalTime(Now);
 end;
 {$ENDIF}
 {$ENDIF}
@@ -512,6 +517,7 @@ end;
 
 function TryParseIsoDate(const S: string; out Value: TDate): Boolean;
 var
+  Parsed: TDateTime;
   I: Integer;
 begin
   Value := 0;
@@ -526,7 +532,8 @@ begin
     end
     else if (S[I] < '0') or (S[I] > '9') then
       Exit;
-  Result := TryParseIso8601(S, Value);
+  Result := TryParseIso8601(S, Parsed);
+  Value := Trunc(Parsed);
 end;
 
 function FormatIsoDate(Value: TDate): string;
@@ -535,6 +542,21 @@ var
 begin
   DecodeDate(Value, Y, Mo, D);
   Result := PadDigits(Y, 4) + '-' + PadDigits(Mo, 2) + '-' + PadDigits(D, 2);
+end;
+
+function TextToInt64(const S: string): Int64;
+begin
+  Result := StrToInt64({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF});
+end;
+
+function TextToInt(const S: string): Integer;
+begin
+  Result := StrToInt({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF});
+end;
+
+function TextToIntDef(const S: string; Default: Integer): Integer;
+begin
+  Result := StrToIntDef({$IFDEF FPC}AnsiString(S){$ELSE}S{$ENDIF}, Default);
 end;
 
 function Int64ToText(Value: Int64): string;

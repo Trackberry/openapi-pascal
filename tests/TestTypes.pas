@@ -208,6 +208,15 @@ begin
   CheckEqualStr('2026-12-31', FormatIsoDate(ParseIso8601('2026-12-31T23:59:59.999Z')), 'format drops the time');
 end;
 
+procedure TestTextToInt;
+begin
+  Check(TextToInt64('-9000000000') = -9000000000, 'int64 text');
+  Check(TextToInt('42') = 42, 'int text');
+  Check(TextToIntDef('x', -1) = -1, 'default on junk');
+  Check(TextToIntDef('', 7) = 7, 'default on empty');
+  Check(TextToIntDef('08', -1) = 8, 'leading zero');
+end;
+
 procedure TestScalarText;
 var
   V: TArray<string>;
@@ -245,6 +254,7 @@ begin
   RunTest('invariant floats', TestInvariantFloats);
   RunTest('iso date', TestIsoDate);
   RunTest('scalar text', TestScalarText);
+  RunTest('text to integer', TestTextToInt);
   RunTest('error text', TestErrorText);
 end;
 

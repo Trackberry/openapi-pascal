@@ -155,7 +155,7 @@ begin
     if Length(S) > 12 then
       Secs := 999999999999
     else
-      Secs := StrToInt64(AnsiString(S));
+      Secs := TextToInt64(S);
     Result := Secs * 1000;
     Exit;
   end;
@@ -183,18 +183,18 @@ begin
   end;
   if PartCount < 4 then
     Exit;
-  D := StrToIntDef(AnsiString(Parts[0]), -1);
+  D := TextToIntDef(Parts[0], -1);
   Mo := Pos(AsciiLowerCase(Copy(Parts[1], 1, 3)), AsciiLowerCase(Months));
   if (Mo < 1) or ((Mo - 1) mod 3 <> 0) then
     Exit;
   Mo := (Mo - 1) div 3 + 1;
-  Y := StrToIntDef(AnsiString(Parts[2]), -1);
+  Y := TextToIntDef(Parts[2], -1);
   T := Parts[3];
   if (Length(T) <> 8) or (T[3] <> ':') or (T[6] <> ':') then
     Exit;
-  H := StrToIntDef(AnsiString(Copy(T, 1, 2)), -1);
-  Mi := StrToIntDef(AnsiString(Copy(T, 4, 2)), -1);
-  Sec := StrToIntDef(AnsiString(Copy(T, 7, 2)), -1);
+  H := TextToIntDef(Copy(T, 1, 2), -1);
+  Mi := TextToIntDef(Copy(T, 4, 2), -1);
+  Sec := TextToIntDef(Copy(T, 7, 2), -1);
   if (D < 1) or (Y < 1) or (H < 0) or (Mi < 0) or (Sec < 0) then
     Exit;
   if not TryEncodeDate(Y, Mo, D, DatePart) then
@@ -260,20 +260,20 @@ begin
 end;
 
 { Hook for SDK layers; the base class does nothing with the request. }
-{$PUSH}{$HINTS OFF}
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 procedure TApiClientBase.PrepareRequest(Request: THttpRequest);
 begin
 end;
-{$POP}
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 { The default looks at the response only; overrides may look at the request. }
-{$PUSH}{$HINTS OFF}
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function TApiClientBase.IsRetryable(Request: THttpRequest; Response: THttpResponse): Boolean;
 begin
   Result := (Response.StatusCode = 429) or (Response.StatusCode = 502) or
     (Response.StatusCode = 503) or (Response.StatusCode = 504);
 end;
-{$POP}
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 function TApiClientBase.CanRetryRequest(Request: THttpRequest): Boolean;
 var
@@ -284,13 +284,13 @@ begin
 end;
 
 { The default looks at the response only; overrides may look at the request. }
-{$PUSH}{$HINTS OFF}
+{$IFDEF FPC}{$PUSH}{$HINTS OFF}{$ENDIF}
 function TApiClientBase.CreateError(Request: THttpRequest; Response: THttpResponse): EApiError;
 begin
   Result := EApiError.CreateApi(Response.StatusCode, Response.BodyText, Response.Headers,
     ParseRetryAfterMs(Response.Headers.Value('Retry-After'), UtcNow));
 end;
-{$POP}
+{$IFDEF FPC}{$POP}{$ENDIF}
 
 procedure TApiClientBase.Sleep(Ms: Integer);
 begin
@@ -303,7 +303,11 @@ begin
   Winapi.Windows.Sleep(Ms);
 {$ENDIF}
 {$ELSE}
+{$IFDEF FPC}
   SysUtils.Sleep(Ms);
+{$ELSE}
+  System.SysUtils.Sleep(Ms);
+{$ENDIF}
 {$ENDIF}
 end;
 

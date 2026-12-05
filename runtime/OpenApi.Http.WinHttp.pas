@@ -149,7 +149,7 @@ begin
       raise EHttpTransportError.CreateTransport('Invalid URL host: ' + Url, False);
     Host := Copy(HostPort, 2, Q - 2);
     if Copy(HostPort, Q + 1, 1) = ':' then
-      Port := StrToIntDef(AnsiString(Copy(HostPort, Q + 2, MaxInt)), Port);
+      Port := TextToIntDef(Copy(HostPort, Q + 2, MaxInt), Port);
   end
   else
   begin
@@ -157,7 +157,7 @@ begin
     if Q > 0 then
     begin
       Host := Copy(HostPort, 1, Q - 1);
-      Port := StrToIntDef(AnsiString(Copy(HostPort, Q + 1, MaxInt)), Port);
+      Port := TextToIntDef(Copy(HostPort, Q + 1, MaxInt), Port);
     end
     else
       Host := HostPort;
