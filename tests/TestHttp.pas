@@ -39,6 +39,95 @@ begin
   end;
 end;
 
+procedure TestHeadersKeepNonAnsiText;
+var
+  H, C: THttpHeaders;
+  Name, Val: string;
+begin
+  Name := 'X-' + #$4E2D#$6587;
+  Val := 'na' + #$00EF + 've ' + #$4E2D#$6587 + ' ' + #$D83D#$DE00;
+  H := THttpHeaders.Create;
+  C := THttpHeaders.Create;
+  try
+    H.Add(Name, Val);
+    H.Add('X-Emoji', #$D83D#$DE00);
+    CheckEqualStr(Val, H.Value(Name), 'CJK header value kept');
+    CheckEqualStr(Name, H.Names(0), 'CJK header name kept');
+    CheckEqualStr(#$D83D#$DE00, H.Values(1), 'emoji header value kept');
+    C.Assign(H);
+    CheckEqualStr(Val, C.Values(0), 'Assign keeps it');
+    H.Add('X-' + #$4E2D#$6590, 'other');
+    Check(H.Has('X-' + #$4E2D#$6590), 'different non-ANSI names stay distinct');
+    CheckEqualStr('other', H.Value('X-' + #$4E2D#$6590), 'its value');
+    CheckEqualStr(Val, H.Value(Name), 'first one unchanged');
+  finally
+    C.Free;
+    H.Free;
+  end;
+end;
+
+procedure TestHeadersManyEntries;
+var
+  H: THttpHeaders;
+  I: Integer;
+begin
+  H := THttpHeaders.Create;
+  try
+    for I := 0 to 49 do
+      H.Add('X-' + IntToStr(I), IntToStr(I * 2));
+    CheckEqualInt(50, H.Count, 'count');
+    H.Remove('X-10');
+    H.Remove('x-20');
+    CheckEqualInt(48, H.Count, 'two removed');
+    CheckEqualStr('X-11', H.Names(10), 'order kept after removal');
+    CheckEqualStr('98', H.Value('X-49'), 'last value');
+    H.Clear;
+    CheckEqualInt(0, H.Count, 'cleared');
+    H.Add('A', 'b');
+    CheckEqualStr('b', H.Value('a'), 'usable after Clear');
+  finally
+    H.Free;
+  end;
+end;
+
+function AddRejected(H: THttpHeaders; const Name, Value: string): Boolean;
+begin
+  Result := False;
+  try
+    H.Add(Name, Value);
+  except
+    on EArgumentException do Result := True;
+  end;
+end;
+
+procedure TestHeaderInjectionRejected;
+var
+  H: THttpHeaders;
+begin
+  H := THttpHeaders.Create;
+  try
+    Check(AddRejected(H, 'X-A', 'v' + #13#10 + 'X-Injected: 1'), 'CRLF in value');
+    Check(AddRejected(H, 'X-A', 'v' + #10 + 'X-Injected: 1'), 'LF in value');
+    Check(AddRejected(H, 'X-A', 'v' + #13), 'CR in value');
+    Check(AddRejected(H, 'X-A' + #13#10 + 'X-B', 'v'), 'CRLF in name');
+    Check(AddRejected(H, 'X-A' + #10, 'v'), 'LF in name');
+    Check(AddRejected(H, 'X:A', 'v'), 'colon in name');
+    Check(AddRejected(H, '', 'v'), 'empty name');
+    CheckEqualInt(0, H.Count, 'nothing was added');
+    H.Add('X-Ok', 'tab' + #9 + 'and space is fine');
+    try
+      H.SetValue('X-Ok', 'bad' + #13#10 + 'X-B: 1');
+      Check(False, 'SetValue must reject CRLF');
+    except
+      on EArgumentException do Check(True, 'SetValue rejects CRLF');
+    end;
+    CheckEqualStr('tab' + #9 + 'and space is fine', H.Value('X-Ok'), 'failed SetValue keeps the old value');
+    CheckEqualInt(1, H.Count, 'count unchanged');
+  finally
+    H.Free;
+  end;
+end;
+
 procedure TestRequestResponseDefaults;
 var
   Req: THttpRequest;
@@ -170,14 +259,52 @@ begin
   end;
 end;
 
+{ True when the message is a certificate rejection (OpenSSL text, or the WinHTTP
+  secure-failure codes) and not just a network hiccup. }
+function IsCertificateFailure(const Msg: string): Boolean;
+var
+  L: string;
+begin
+  L := LowerCase(Msg);
+  Result := (Pos('certificate', L) > 0) or (Pos('error 12175', L) > 0) or
+    (Pos('error 12037', L) > 0) or (Pos('error 12038', L) > 0) or
+    (Pos('error 12044', L) > 0) or (Pos('error 12045', L) > 0) or
+    (Pos('error 12157', L) > 0);
+end;
+
+{ badssl.com now and then resets a connection for reasons unrelated to certificates, so
+  retry until the answer is a certificate verdict: the connection must be refused for
+  that reason, never succeed. }
 procedure CheckTlsRejected(const Url: string);
 var
   T: THttpTransport;
-  Msg: string;
+  Msg, LastMsg: string;
+  Attempt: Integer;
+  Rejected, Done: Boolean;
 begin
   T := DefaultTransport;
   try
-    Check(TransportRejects(T, Url, Msg), 'bad certificate rejected: ' + Url);
+    Done := False;
+    LastMsg := '';
+    for Attempt := 1 to 5 do
+    begin
+      Rejected := TransportRejects(T, Url, Msg);
+      if not Rejected then
+      begin
+        Check(False, 'bad certificate was accepted: ' + Url);
+        Done := True;
+        Break;
+      end;
+      LastMsg := Msg;
+      if IsCertificateFailure(Msg) then
+      begin
+        Check(True, 'bad certificate rejected: ' + Url);
+        Done := True;
+        Break;
+      end;
+    end;
+    if not Done then
+      Check(False, 'no certificate verdict for ' + Url + ' (last error: ' + LastMsg + ')');
   finally
     T.Free;
   end;
@@ -205,12 +332,26 @@ procedure TestTlsValid;
 var
   T: THttpTransport;
   Msg: string;
+  Attempt: Integer;
+  Ok: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
   T := DefaultTransport;
   try
-    Check(not TransportRejects(T, 'https://badssl.com/', Msg), 'valid certificate accepted: ' + Msg);
+    Ok := False;
+    Msg := '';
+    for Attempt := 1 to 5 do
+    begin
+      if not TransportRejects(T, 'https://badssl.com/', Msg) then
+      begin
+        Ok := True;
+        Break;
+      end;
+      if IsCertificateFailure(Msg) then
+        Break; // a real verdict against a valid certificate: do not retry
+    end;
+    Check(Ok, 'valid certificate accepted: ' + Msg);
   finally
     T.Free;
   end;
@@ -221,6 +362,8 @@ procedure TestTlsFpOptions;
 var
   T: TFpHttpTransport;
   Msg: string;
+  Attempt: Integer;
+  Ok: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
@@ -228,7 +371,14 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.CaFile := '/nonexistent/ca.pem';
-    Check(TransportRejects(T, 'https://badssl.com/', Msg), 'missing CaFile fails closed');
+    Ok := False;
+    for Attempt := 1 to 5 do
+      if TransportRejects(T, 'https://badssl.com/', Msg) and (Pos('CA certificates', Msg) > 0) then
+      begin
+        Ok := True;
+        Break;
+      end;
+    Check(Ok, 'missing CaFile fails closed: ' + Msg);
   finally
     T.Free;
   end;
@@ -236,8 +386,14 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.InsecureSkipVerify := True;
-    Check(not TransportRejects(T, 'https://self-signed.badssl.com/', Msg),
-      'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
+    Ok := False;
+    for Attempt := 1 to 5 do
+      if not TransportRejects(T, 'https://self-signed.badssl.com/', Msg) then
+      begin
+        Ok := True;
+        Break;
+      end;
+    Check(Ok, 'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
   finally
     T.Free;
   end;
@@ -247,6 +403,9 @@ end;
 procedure RunHttpTests;
 begin
   RunTest('http headers', TestHeaders);
+  RunTest('http headers keep non-ANSI text', TestHeadersKeepNonAnsiText);
+  RunTest('http headers many entries', TestHeadersManyEntries);
+  RunTest('http header injection rejected', TestHeaderInjectionRejected);
   RunTest('http request and response', TestRequestResponseDefaults);
   RunTest('http transport error flag', TestTransportErrorFlag);
 {$IFDEF FPC}

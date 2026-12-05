@@ -14,8 +14,13 @@ type
     insertion order kept. }
   THttpHeaders = class
   private
-    FNames: TStringList;
-    FValues: TStringList;
+    // UnicodeString storage on purpose: TStringList is AnsiString under FPC and would
+    // turn non-ANSI characters into '?'. The arrays may be longer than FCount.
+    FNames: array of string;
+    FValues: array of string;
+    FCount: Integer;
+    procedure DeleteAt(Index: Integer);
+    procedure Validate(const Name, Value: string);
     function IndexOfFirst(const Name: string): Integer;
   public
     constructor Create;
@@ -102,15 +107,26 @@ end;
 constructor THttpHeaders.Create;
 begin
   inherited Create;
-  FNames := TStringList.Create;
-  FValues := TStringList.Create;
+  FCount := 0;
 end;
 
 destructor THttpHeaders.Destroy;
 begin
-  FNames.Free;
-  FValues.Free;
   inherited Destroy;
+end;
+
+procedure THttpHeaders.DeleteAt(Index: Integer);
+var
+  I: Integer;
+begin
+  for I := Index to FCount - 2 do
+  begin
+    FNames[I] := FNames[I + 1];
+    FValues[I] := FValues[I + 1];
+  end;
+  FNames[FCount - 1] := '';
+  FValues[FCount - 1] := '';
+  Dec(FCount);
 end;
 
 function THttpHeaders.IndexOfFirst(const Name: string): Integer;
@@ -119,7 +135,7 @@ var
   L: string;
 begin
   L := AsciiLowerCase(Name);
-  for I := 0 to FNames.Count - 1 do
+  for I := 0 to FCount - 1 do
     if AsciiLowerCase(FNames[I]) = L then
     begin
       Result := I;
@@ -128,14 +144,38 @@ begin
   Result := -1;
 end;
 
+procedure THttpHeaders.Validate(const Name, Value: string);
+var
+  I: Integer;
+begin
+  // refuse request splitting: no line breaks (or NUL) in a name or value, no ':' or
+  // empty name
+  if Name = '' then
+    raise EArgumentException.Create('HTTP header name is empty');
+  for I := 1 to Length(Name) do
+    if (Name[I] = #13) or (Name[I] = #10) or (Name[I] = #0) or (Name[I] = ':') then
+      raise EArgumentException.Create('Invalid character in HTTP header name');
+  for I := 1 to Length(Value) do
+    if (Value[I] = #13) or (Value[I] = #10) or (Value[I] = #0) then
+      raise EArgumentException.Create('Invalid character in HTTP header value (CR, LF or NUL)');
+end;
+
 procedure THttpHeaders.Add(const Name, Value: string);
 begin
-  FNames.Add(Name);
-  FValues.Add(Value);
+  Validate(Name, Value);
+  if FCount = Length(FNames) then
+  begin
+    SetLength(FNames, FCount * 2 + 4);
+    SetLength(FValues, FCount * 2 + 4);
+  end;
+  FNames[FCount] := Name;
+  FValues[FCount] := Value;
+  Inc(FCount);
 end;
 
 procedure THttpHeaders.SetValue(const Name, Value: string);
 begin
+  Validate(Name, Value); // before anything is removed
   Remove(Name);
   Add(Name, Value);
 end;
@@ -162,33 +202,35 @@ var
   L: string;
 begin
   L := AsciiLowerCase(Name);
-  for I := FNames.Count - 1 downto 0 do
+  for I := FCount - 1 downto 0 do
     if AsciiLowerCase(FNames[I]) = L then
-    begin
-      FNames.Delete(I);
-      FValues.Delete(I);
-    end;
+      DeleteAt(I);
 end;
 
 function THttpHeaders.Count: Integer;
 begin
-  Result := FNames.Count;
+  Result := FCount;
 end;
 
 function THttpHeaders.Names(I: Integer): string;
 begin
+  if (I < 0) or (I >= FCount) then
+    raise ERangeError.Create('HTTP header index out of range');
   Result := FNames[I];
 end;
 
 function THttpHeaders.Values(I: Integer): string;
 begin
+  if (I < 0) or (I >= FCount) then
+    raise ERangeError.Create('HTTP header index out of range');
   Result := FValues[I];
 end;
 
 procedure THttpHeaders.Clear;
 begin
-  FNames.Clear;
-  FValues.Clear;
+  FNames := nil;
+  FValues := nil;
+  FCount := 0;
 end;
 
 procedure THttpHeaders.Assign(Source: THttpHeaders);
