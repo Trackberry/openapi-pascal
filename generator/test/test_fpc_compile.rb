@@ -185,7 +185,7 @@ class FpcCompileTest < Minitest::Test
           C := OpenApi.Client.TApiClientBase.Create(O, T, False);
           A := TShThingsApi.Create(C);
           SetLength(Tags, 2); Tags[0] := 'a'; Tags[1] := 'b';
-          R := A.GetThing('c', 'o', 5, True, Tags, False, 1.5, 7, 'h');
+          R := A.GetThing('c', 'o', 5, True, Tags, False, 1.5, 7, 't', 'h', 'u');
           if R.Name <> 'n' then Halt(2);
           if Pos('openapi=o', T.Url) = 0 then begin Writeln(T.Url); Halt(3); end;
           R.Free; A.Free; C.Free; O.Free; T.Free;
@@ -307,7 +307,8 @@ class FpcCompileTest < Minitest::Test
         var H: THolder; N, Back: TJsonNode; B: TBase;
         begin
           N := TJsonNode.Parse('{"items":[{"t":"c","a":"x","m":2,"l":true},{"t":"b","a":"y","m":3},' +
-            '{"t":"x","a":"z","s":"w"},{"t":"zzz","a":"q"}]}');
+            '{"t":"x","a":"z","s":"w"},{"t":"zzz","a":"q"}],' +
+            '"mids":[{"t":"c","a":"x","m":2,"l":true},{"t":"b","m":1}]}');
           H := THolder.FromJson(N);
           if not (H.Items[0] is TLeaf) then Halt(2);
           if not (H.Items[1] is TMid) then Halt(3);
@@ -318,6 +319,9 @@ class FpcCompileTest < Minitest::Test
           if not TLeaf(H.Items[0]).L then Halt(8);
           if H.Items[0].A <> 'x' then Halt(9);
           if not TLeaf.InheritsFrom(TMid) then Halt(10);
+          if H.Mids.Count <> 2 then Halt(13);
+          if not (H.Mids[0] is TLeaf) then Halt(14);
+          if H.Mids[1].ClassType <> TMid then Halt(15);
           Back := H.ToJson;
           if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(11); end;
           Back.Free; H.Free; N.Free;
@@ -331,6 +335,50 @@ class FpcCompileTest < Minitest::Test
       PAS
       assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
     end
+  end
+
+  # Mid has a discriminator of its own below Base's: the same classes whatever order the
+  # schemas are in, Base reaches Leaf and Mid dispatches to Leaf too.
+  def test_nested_discriminators_in_both_schema_orders
+    [false, true].each do |reversed|
+      Dir.mktmpdir do |dir|
+        gen_dir = File.join(dir, "gen")
+        spec = nested_chain_spec(reversed)
+        OpenApiPascal::Generator.new(spec, unit_prefix: "Ne").write(gen_dir)
+        program = <<~PAS
+          program Probe;
+          {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
+          uses SysUtils, OpenApi.Json, Ne.Models, Ne.Api;
+          var H: THolder; N, Back: TJsonNode;
+          begin
+            N := TJsonNode.Parse('{"items":[{"t":"c","m":2,"l":true},{"t":"b","m":3}],"mids":[{"t":"c","l":false},{"t":"b"}]}');
+            H := THolder.FromJson(N);
+            if not (H.Items[0] is TLeaf) then Halt(2);
+            if H.Items[1].ClassType <> TMid then Halt(3);
+            if not (H.Mids[0] is TLeaf) then Halt(4);
+            if H.Mids[1].ClassType <> TMid then Halt(5);
+            Back := H.ToJson;
+            if Back.ToJson <> N.ToJson then begin Writeln(Back.ToJson); Halt(6); end;
+            Back.Free; H.Free; N.Free;
+            Writeln('ok');
+          end.
+        PAS
+        assert_equal "ok", compile_and_run(dir, program, [gen_dir]).strip
+      end
+    end
+  end
+
+  def nested_chain_spec(reversed)
+    src = JSON.parse(File.read(File.join(TestHelper::FIXTURES, "chain31.json")))
+    schemas = src["components"]["schemas"]
+    schemas.delete("Stray")
+    schemas["Base"]["discriminator"]["mapping"].delete("x")
+    schemas["Mid"]["discriminator"] = { "propertyName" => "t", "mapping" => { "c" => "#/components/schemas/Leaf" } }
+    schemas["Holder"]["properties"]["mids"] = { "type" => "array", "items" => { "$ref" => "#/components/schemas/Mid" } }
+    if reversed
+      src["components"]["schemas"] = schemas.to_a.reverse.to_h
+    end
+    OpenApiPascal::Spec.new(src)
   end
 
   # No schemas, no paths: no empty type sections.

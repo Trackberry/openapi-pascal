@@ -86,6 +86,22 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "name": "TThing",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "tthing",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {

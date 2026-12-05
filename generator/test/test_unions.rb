@@ -209,5 +209,27 @@ class AllOfChainTest < Minitest::Test
     assert_equal 1, gen.notes.count { |n| n.include?("Stray") }
     assert_has gen.notes.join, "not wired as a subclass"
   end
-end
 
+  def test_intermediate_class_dispatches_over_its_own_subtree
+    models, = generate(fixture_spec("chain31.json"), unit_prefix: "Ch")
+    mid = method_impl(models, "class function TMid.FromJson")
+    assert_has mid, "Result := TLeaf.FromJson(ANode);"
+    refute_has mid, "TStray"
+  end
+
+  def test_nested_discriminators_wire_the_same_in_either_schema_order
+    [false, true].each do |reversed|
+      src = JSON.parse(File.read(File.join(TestHelper::FIXTURES, "chain31.json")))
+      schemas = src["components"]["schemas"]
+      schemas.delete("Stray")
+      schemas["Base"]["discriminator"]["mapping"].delete("x")
+      schemas["Mid"]["discriminator"] = { "propertyName" => "t", "mapping" => { "c" => "#/components/schemas/Leaf" } }
+      src["components"]["schemas"] = schemas.to_a.reverse.to_h if reversed
+      models, _api, gen = generate(src, unit_prefix: "Ch")
+      assert_has models, "  TLeaf = class(TMid)"
+      assert_has method_impl(models, "class function TMid.FromJson"), "Result := TLeaf.FromJson(ANode);"
+      assert_has method_impl(models, "class function TBase.FromJson"), "Result := TLeaf.FromJson(ANode);"
+      assert_empty gen.notes, "reversed=#{reversed}"
+    end
+  end
+end

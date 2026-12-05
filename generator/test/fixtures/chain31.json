@@ -36,6 +36,12 @@
             "items": {
               "$ref": "#/components/schemas/Base"
             }
+          },
+          "mids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Mid"
+            }
           }
         }
       },

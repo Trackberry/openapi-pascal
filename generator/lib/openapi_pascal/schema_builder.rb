@@ -393,17 +393,86 @@ module OpenApiPascal
           children[base] << name unless base == name
         end
       end
-      schemas.each do |name, raw|
-        disc = raw.is_a?(Hash) ? raw["discriminator"] : nil
-        next unless disc.is_a?(Hash) && disc["propertyName"].is_a?(String)
+      roots = schemas.keys.select { |name| discriminated_base?(name) }
+      # A discriminated schema below another one belongs to that one's tree and dispatches its
+      # own subtree there, whatever order the schemas are in.
+      below = roots.select { |r| roots.any? { |o| o != r && tree_names(o, children).include?(r) && !tree_names(r, children).include?(o) } }
+      (roots - below).each { |name| wire_tree(name, children) }
+      below.each { |name| wire_tree(name, children) unless @component_classes[name].dispatching? }
+    end
 
-        base = @component_classes[name]
-        next if base.nil? || base.union_base? || base.dispatching?
+    def discriminator_of(name)
+      raw = schemas[name]
+      disc = raw.is_a?(Hash) ? raw["discriminator"] : nil
+      disc.is_a?(Hash) && disc["propertyName"].is_a?(String) ? disc : nil
+    end
 
-        tree = descendants(name, base, children)
-        wire_children(base, disc, tree) unless tree.empty?
-        note_unwired_mapping(name, base, disc, tree)
+    def discriminated_base?(name)
+      base = @component_classes[name]
+      !discriminator_of(name).nil? && !base.nil? && !base.union_base? && !base.dispatching?
+    end
+
+    # Names reachable from +root_name+ through allOf, ignoring everything but the graph.
+    def tree_names(root_name, children)
+      seen = { root_name => true }
+      queue = [root_name]
+      until queue.empty?
+        children[queue.shift].each do |n|
+          next if seen[n] || @component_classes[n].nil? || @component_classes[n].union_base?
+
+          seen[n] = true
+          queue << n
+        end
       end
+      seen.keys - [root_name]
+    end
+
+    # Wires the allOf tree under one discriminated schema: parents first, then the dispatch of
+    # the root and of every intermediate class over its own subtree.
+    def wire_tree(root_name, children)
+      base = @component_classes[root_name]
+      tree = descendants(root_name, base, children)
+      return if tree.empty?
+
+      root_disc = discriminator_of(root_name)
+      plans = ([[root_name, root_disc]] + tree.map { |n, _| [n, nil] }).filter_map do |name, disc|
+        sub = subtree(name, tree)
+        next if sub.empty?
+
+        own = discriminator_of(name) || disc || root_disc
+        pairs = dispatch_pairs(@component_classes[name], own, sub)
+        next [name, own, sub, pairs] if pairs
+        next unless name == root_name
+
+        :abort
+      end
+      return if plans.include?(:abort)
+
+      tree.each { |n, parent_name| @component_classes[n].parent = @component_classes[parent_name] }
+      plans.each do |name, disc, sub, pairs|
+        klass = @component_classes[name]
+        info = UnionInfo.new(prop: disc["propertyName"], member_names: sub, pairs: pairs, key: "allof:#{klass.base}")
+        info.members = pairs.map { |value, n| [value, @component_classes[n]] }
+        klass.union = info
+        note_unwired_mapping(name, klass, disc, sub) if name == root_name || discriminator_of(name)
+      end
+      note_unwired_mapping(root_name, base, root_disc, tree.map(&:first)) if plans.none? { |n, *| n == root_name }
+    end
+
+    # Names below +name+ in +tree+ ([[name, parent name], ...]).
+    def subtree(name, tree)
+      out = []
+      queue = [name]
+      until queue.empty?
+        parent = queue.shift
+        tree.each do |n, p|
+          next unless p == parent
+
+          out << n
+          queue << n
+        end
+      end
+      out
     end
 
     # Schemas that derive from +root_name+ through allOf, however many levels deep, as
@@ -429,10 +498,7 @@ module OpenApiPascal
       out
     end
 
-    def note_unwired_mapping(name, base, disc, tree)
-      return if !tree.empty? && !base.dispatching? # wire_children already said why
-
-      wired = tree.map(&:first)
+    def note_unwired_mapping(name, base, disc, wired)
       (disc["mapping"] || {}).each_value do |ref|
         target = @spec.ref_name(ref)
         next if target == name || wired.include?(target) || !@component_classes[target]
@@ -454,24 +520,19 @@ module OpenApiPascal
       true
     end
 
-    def wire_children(base, disc, tree)
+    # [[value, schema name], ...] for the classes below +klass+, or nil when two values collide.
+    def dispatch_pairs(klass, disc, sub)
       prop = disc["propertyName"]
-      kids = tree.map(&:first)
       pairs = []
       (disc["mapping"] || {}).each do |value, ref|
         name = @spec.ref_name(ref)
-        pairs << [value, name] if kids.include?(name)
+        pairs << [value, name] if sub.include?(name)
       end
-      kids.each { |n| pairs << [const_value(n, prop) || n, n] unless pairs.any? { |_, name| name == n } }
-      if pairs.map(&:first).uniq.size != pairs.size
-        note("#{base.base}: discriminator values are not unique, subclasses not generated")
-        return
-      end
+      sub.each { |n| pairs << [const_value(n, prop) || n, n] unless pairs.any? { |_, name| name == n } }
+      return pairs if pairs.map(&:first).uniq.size == pairs.size
 
-      info = UnionInfo.new(prop: prop, member_names: kids, pairs: pairs, key: "allof:#{base.base}")
-      info.members = pairs.map { |value, n| [value, @component_classes[n]] }
-      base.union = info
-      tree.each { |n, parent_name| @component_classes[n].parent = @component_classes[parent_name] }
+      note("#{klass.base}: discriminator values are not unique, subclasses not generated")
+      nil
     end
 
     def const_value(schema_name, prop)

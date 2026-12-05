@@ -72,7 +72,7 @@ module OpenApiPascal
       operation = Operation.new(id: id, http: http.upcase, path: path, tag: api.tag,
                                 summary: Pascal.comment_text(op["summary"] || op["description"]),
                                 path_params: [], query_params: [], header_params: [])
-      scope = Naming::Scope.new(taken: LOCALS, reserved: true)
+      scope = Naming::Scope.new(taken: LOCALS, reserved: true, shadow: @schemas.globals)
       optional = []
       merge_params(shared, op["parameters"] || []).each do |param|
         reason = collect_param(operation, param, optional, scope)
