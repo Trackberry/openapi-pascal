@@ -93,6 +93,67 @@ module OpenApiPascal
       sentence
     end
 
+    # The text of a description as one line of ASCII for documentation comments: whitespace
+    # collapsed, markdown backticks dropped, non-ASCII characters transliterated or dropped
+    # (the same rule as comment_text), cut at +limit+ characters. nil when nothing is left.
+    def doc_text(text, limit: 1500)
+      return nil if text.nil?
+
+      flat = text.to_s.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
+      flat = flat.delete("`").gsub(/\s+/, " ").strip
+      return nil if flat.empty?
+
+      flat = flat[0, limit - 3].rstrip + "..." if flat.length > limit
+      flat
+    end
+
+    # The first sentence of a doc_text.
+    def first_sentence(text)
+      text && (text[/\A.*?[.!?](?=\s|\z)/] || text)
+    end
+
+    def xml_escape(text)
+      text.gsub("&", "&amp;").gsub("<", "&lt;").gsub(">", "&gt;")
+    end
+
+    # Delphi XMLDoc lines (/// comments, shown by Help Insight and Lazarus) for one declaration:
+    # <summary>, optional <remarks> and one <param> per [name, text] pair. +summary+ and the other
+    # texts are doc_text results (plain ASCII, escaped here). Empty array when there is nothing to say.
+    def xml_doc(indent, summary: nil, remarks: nil, params: [], width: 100)
+      pad = " " * indent
+      blocks = []
+      blocks << ["summary", nil, summary] if summary
+      blocks << ["remarks", nil, remarks] if remarks
+      params.each { |name, text| blocks << ["param", name, text] if text }
+      blocks.flat_map do |tag, name, text|
+        open_tag = name ? "<#{tag} name=\"#{name}\">" : "<#{tag}>"
+        body = xml_escape(text)
+        one_line = "#{pad}/// #{open_tag}#{body}</#{tag}>"
+        if one_line.length <= width
+          [one_line]
+        else
+          ["#{pad}/// #{open_tag}"] + wrap_words(body, width - indent - 4).map { |l| "#{pad}/// #{l}" } +
+            ["#{pad}/// </#{tag}>"]
+        end
+      end
+    end
+
+    # Greedy word wrap.
+    def wrap_words(text, width)
+      lines = []
+      line = +""
+      text.split(" ").each do |word|
+        if !line.empty? && line.length + 1 + word.length > width
+          lines << line
+          line = +""
+        end
+        line << " " unless line.empty?
+        line << word
+      end
+      lines << line unless line.empty?
+      lines
+    end
+
     # Wraps a comma separated list of items over several lines.
     def wrap_items(items, indent:, width: 100, sep: ", ")
       lines = []

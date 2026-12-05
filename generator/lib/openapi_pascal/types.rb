@@ -3,15 +3,17 @@
 module OpenApiPascal
   # How a schema maps to Pascal. +kind+ is one of
   #   :string :int64 :double :boolean            value types
+  #   :enum                                       a generated enumerated type (+enum+)
+  #   :datetime :date                             TDateTime / TDate (ISO 8601 text kept alongside)
   #   :object                                     a generated class (+klass+)
-  #   :list_object                                a generated T<Item>List (+list+)
-  #   :list_string :list_int64 :list_double :list_boolean
+  #   :list_object                                TObjectList<TItem> (+list+)
+  #   :list_string :list_int64 :list_double :list_boolean   TArray<string> etc.
   #   :json                                       a raw TJsonNode (+reason+ says why)
   #   :bytes                                      TBytes (file downloads)
   #   :text                                       string (non-JSON text responses)
-  TypeRef = Struct.new(:kind, :klass, :list, :nullable, :reason) do
-    def self.of(kind, klass: nil, list: nil, reason: nil)
-      new(kind, klass, list, false, reason)
+  TypeRef = Struct.new(:kind, :klass, :list, :nullable, :reason, :enum) do
+    def self.of(kind, klass: nil, list: nil, reason: nil, enum: nil)
+      new(kind, klass, list, false, reason, enum)
     end
 
     def with_nullable(value)
@@ -21,7 +23,12 @@ module OpenApiPascal
     end
 
     def scalar?
-      %i[string int64 double boolean].include?(kind)
+      %i[string int64 double boolean enum datetime date].include?(kind)
+    end
+
+    # Properties that keep the JSON text next to the typed value (<Prop>Text).
+    def textual?
+      %i[enum datetime date].include?(kind)
     end
 
     # Dynamic arrays are value types; everything else that is not scalar is an
@@ -44,26 +51,35 @@ module OpenApiPascal
       when :int64 then "Int64"
       when :double then "Double"
       when :boolean then "Boolean"
+      when :enum then enum.name
+      when :datetime then "TDateTime"
+      when :date then "TDate"
       when :object then klass.name
-      when :list_object then list.name
-      when :list_string then Q::STRING_ARRAY
-      when :list_int64 then Q::INT64_ARRAY
-      when :list_double then Q::DOUBLE_ARRAY
-      when :list_boolean then Q::BOOLEAN_ARRAY
-      when :bytes then Q::BYTES
+      when :list_object then "TObjectList<#{list.item.name}>"
+      when :list_string then "TArray<string>"
+      when :list_int64 then "TArray<Int64>"
+      when :list_double then "TArray<Double>"
+      when :list_boolean then "TArray<Boolean>"
+      when :bytes then "TBytes"
       else Q::NODE
       end
     end
   end
 
-  # One property of a generated class.
+  # One property of a generated class. +raw_*+ name the text companion of enum and date
+  # properties (<Prop>Text), +valid_*+ the validity flag of date properties (<Prop>IsValid).
   Prop = Struct.new(
     :json, :schema, :required, :type, :doc,
     :name, :field, :has_field, :null_field, :setter, :null_setter, :has_name, :null_name,
+    :raw_name, :raw_field, :raw_setter, :valid_name, :valid_field,
     keyword_init: true
   ) do
     def nullable?
       type.nullable
+    end
+
+    def date?
+      %i[datetime date].include?(type.kind)
     end
   end
 
@@ -103,7 +119,15 @@ module OpenApiPascal
     end
   end
 
-  ListDef = Struct.new(:name, :item)
+  # A string enumeration as a Pascal enumerated type: +name+ is the type (TShipmentStatus), +base+
+  # the name without the class prefix, +prefix+ the lowercase prefix of the members, +unknown+ the
+  # first member (stands for any value the generator does not know, and for "not set"), +members+
+  # [[json value, member name], ...], +to_text+/+from_text+ the conversion functions and +texts+
+  # the constant array behind them.
+  EnumDef = Struct.new(:name, :base, :prefix, :unknown, :members, :to_text, :from_text, :texts, :doc)
+
+  # The JSON <-> TObjectList<Item> functions of one item class.
+  ListDef = Struct.new(:name, :item, :from_name, :to_name)
 
   # A discriminator: +pairs+ is [[value, schema name], ...] (a schema may have several values) and
   # +members+ the same with the ClassDef: [[value, ClassDef], ...].

@@ -11,7 +11,7 @@ module OpenApiPascal
   Positional = Struct.new(:json, :loc, :type, :name, :doc, :style, :explode, keyword_init: true)
 
   Operation = Struct.new(
-    :id, :http, :path, :tag, :name, :summary, :segments, :path_params, :query_params, :header_params,
+    :id, :http, :path, :tag, :name, :summary, :description, :segments, :path_params, :query_params, :header_params,
     :body, :body_required, :body_name, :params_def, :params_name, :result, :accept, :skip_reason,
     keyword_init: true
   )
@@ -52,9 +52,9 @@ module OpenApiPascal
       by_tag.each do |tag, entries|
         api_name = "#{@schemas.class_prefix}#{Naming.pascal(@unit_prefix)}#{Naming.pascal(tag)}Api"
         api = ApiDef.new(@schemas.globals.claim(api_name), tag, [],
-                          Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix))
+                          Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix, shadow: @schemas.globals))
         api.scope.reserve("Client")
-        (@schemas.classes.map(&:name) + @schemas.lists.values.map(&:name)).each { |n| api.scope.reserve(n) }
+        @schemas.classes.each { |c| api.scope.reserve(c.name) }
         entries.each do |path, http, op, shared|
           built = build_operation(api, path, http, op, shared)
           (built.skip_reason ? @skipped : api.operations) << built
@@ -70,7 +70,8 @@ module OpenApiPascal
     def build_operation(api, path, http, op, shared)
       id = op["operationId"] || "#{http}_#{path}"
       operation = Operation.new(id: id, http: http.upcase, path: path, tag: api.tag,
-                                summary: Pascal.comment_text(op["summary"] || op["description"]),
+                                summary: Pascal.doc_text(op["summary"]),
+                                description: Pascal.doc_text(op["description"]),
                                 path_params: [], query_params: [], header_params: [])
       scope = Naming::Scope.new(taken: LOCALS, reserved: true, shadow: @schemas.globals)
       optional = []
@@ -111,7 +112,7 @@ module OpenApiPascal
       type = param_type(param["schema"] || { "type" => "string" }, ctx)
       return "parameter #{param['name']} has a non-scalar type" unless type
 
-      doc = Pascal.comment_text(param["description"])
+      doc = Pascal.doc_text(param["description"])
       if param["required"] == true || loc == "path"
         pos = Positional.new(json: param["name"], loc: loc, type: type, doc: doc,
                              name: scope.claim(Naming.pascal(param["name"])), style: param["style"],
@@ -125,14 +126,21 @@ module OpenApiPascal
       nil
     end
 
-    # Scalars, and arrays of scalars (held as TStringArray). nil when unsupported.
+    SCALARS = %i[string int64 double boolean enum datetime date].freeze
+
+    # Scalars, and arrays of scalars (held as TArray<string>). nil when unsupported.
     def param_type(schema, ctx)
+      if schema.is_a?(Hash) && schema["$ref"].to_s.start_with?("#/components/schemas/")
+        type = @schemas.resolve_ref_type(schema["$ref"], ctx)
+        return type.with_nullable(false) if SCALARS.include?(type.kind)
+        return TypeRef.of(:list_string) if type.dynamic_array?
+
+        return nil
+      end
       a = @schemas.analyze(schema)
       a = @schemas.analyze(@spec.resolve(schema)) if a.kind == :ref
       case a.kind
-      when :string
-        @schemas.register_enum(a.schema, ctx)
-        TypeRef.of(:string)
+      when :string then @schemas.string_type(a.schema, ctx)
       when :int64 then TypeRef.of(:int64)
       when :double then TypeRef.of(:double)
       when :boolean then TypeRef.of(:boolean)
@@ -141,7 +149,6 @@ module OpenApiPascal
         item = items.is_a?(Hash) ? @schemas.analyze(items.key?("$ref") ? @spec.resolve(items) : items) : nil
         return nil unless item && %i[string int64 double boolean].include?(item.kind)
 
-        @schemas.register_enum(item.schema, ctx) if item.kind == :string
         TypeRef.of(:list_string)
       end
     end
@@ -225,7 +232,7 @@ module OpenApiPascal
       return if optional.empty?
 
       klass_name = @schemas.globals.claim("#{@schemas.class_prefix}#{operation.name}Params")
-      members = Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix)
+      members = Naming::Scope.new(members: true, type_prefix: @schemas.class_prefix, shadow: @schemas.globals)
       optional.each { |p| p.name = members.claim(Naming.pascal(p.json)) }
       optional.each do |p|
         p.field = members.claim("F#{p.name}")

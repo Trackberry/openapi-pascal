@@ -1,13 +1,11 @@
-{ <%= l.name %> }
-
-class function <%= l.name %>.FromJson(ANode: <%= Q::NODE %>): <%= l.name %>;
+function <%= l.from_name %>(ANode: <%= Q::NODE %>): TObjectList<<%= l.item.name %>>;
 var
   I: Integer;
 begin
   Result := nil;
   if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
     Exit;
-  Result := <%= l.name %>.Create(True);
+  Result := TObjectList<<%= l.item.name %>>.Create(True);
   try
     for I := 0 to ANode.Count - 1 do
       Result.Add(<%= l.item.name %>.FromJson(ANode.Items(I)));
@@ -18,30 +16,20 @@ begin
   end;
 end;
 
-function <%= l.name %>.ToJson: <%= Q::NODE %>;
+function <%= l.to_name %>(AList: TObjectList<<%= l.item.name %>>): <%= Q::NODE %>;
 var
   I: Integer;
 begin
   Result := <%= Q::NODE %>.NewArray;
   try
-    for I := 0 to Count - 1 do
-      if Items[I] = nil then
+    for I := 0 to AList.Count - 1 do
+      if AList[I] = nil then
         Result.Add(<%= Q::NODE %>.NewNull)
       else
-        Result.Add(Items[I].ToJson);
+        Result.Add(AList[I].ToJson);
   except
     Result.Free;
     Result := nil;
     raise;
   end;
-end;
-
-function <%= l.name %>.Add(AItem: <%= l.item.name %>): Integer;
-begin
-  Result := inherited Add(AItem);
-end;
-
-function <%= l.name %>.GetItem(AIndex: Integer): <%= l.item.name %>;
-begin
-  Result := <%= l.item.name %>(inherited Items[AIndex]);
 end;

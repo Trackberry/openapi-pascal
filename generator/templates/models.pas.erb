@@ -4,53 +4,65 @@ unit <%= unit_name %>;
 
 interface
 
-uses
-  SysUtils, Classes, Contnrs, OpenApi.Json<%= uses_types_unit? ? ", OpenApi.Types" : "" %>;
-
+<%= uses_clause -%>
 const
   <%= version_const %> = <%= Pascal.string_expr(api_version) %>;
-<% unless enums.empty? -%>
 
-<% enums.each do |name, value| -%>
-  <%= name %> = <%= Pascal.string_expr(value, indent: 4) %>;
-<% end -%>
-<% end -%>
-
-<% unless classes.empty? && lists.empty? -%>
+<% unless classes.empty? && enums.empty? -%>
 type
+<% end -%>
+<% enums.each do |e| -%>
+<%= doc_block(2, e.doc) -%>
+<%= enum_decl(e) %>
+
 <% end -%>
 <% classes.each do |c| -%>
   <%= c.name %> = class;
 <% end -%>
-<% lists.each do |l| -%>
-  <%= l.name %> = class;
-<% end -%>
+<% unless classes.empty? -%>
 
+<% end -%>
 <% classes.each do |c| -%>
 <%= Templates.render("class_decl.pas", self, c: c) -%>
 
 <% end -%>
+<% enums.each do |e| -%>
+<%= doc_block(0, "The JSON text of a #{e.base} member ('' for #{e.unknown}).") -%>
+function <%= e.to_text %>(AValue: <%= e.name %>): string;
+<%= doc_block(0, "The member for a JSON text; #{e.unknown} when the text is none of the known values.") -%>
+function <%= e.from_text %>(const AText: string): <%= e.name %>;
+<% end -%>
 <% lists.each do |l| -%>
-<%= Templates.render("list_decl.pas", self, l: l) -%>
+<%= doc_block(0, "Reads a JSON array of #{l.item.base} objects (nil when the node is not an array). The caller owns the list.") -%>
+function <%= l.from_name %>(ANode: <%= Q::NODE %>): TObjectList<<%= l.item.name %>>;
+<%= doc_block(0, "Writes a list of #{l.item.base} objects as a JSON array (the list must not be nil). The caller owns the node.") -%>
+function <%= l.to_name %>(AList: TObjectList<<%= l.item.name %>>): <%= Q::NODE %>;
+<% end -%>
+<% unless enums.empty? && lists.empty? -%>
 
 <% end -%>
 implementation
-
-<%= Templates.render("model_helpers.pas", self) -%>
-<% unless classes.none?(&:known_const) -%>
+<% unless classes.none?(&:known_const) && enums.empty? -%>
 
 const
+<% enums.each do |e| -%>
+<%= text(enum_texts_lines(e)) %>
+<% end -%>
 <% classes.select(&:known_const).each do |c| -%>
 <%= text(known_array_lines(c)) %>
 <% end -%>
 <% end -%>
+<% enums.each do |e| -%>
 
+<%= Templates.render("enum_impl.pas", self, e: e) -%>
+<% end -%>
 <% classes.each do |c| -%>
-<%= Templates.render("class_impl.pas", self, c: c) -%>
 
+<%= Templates.render("class_impl.pas", self, c: c) -%>
 <% end -%>
 <% lists.each do |l| -%>
-<%= Templates.render("list_impl.pas", self, l: l) -%>
 
+<%= Templates.render("list_impl.pas", self, l: l) -%>
 <% end -%>
+
 end.

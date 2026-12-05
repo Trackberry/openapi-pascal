@@ -1,14 +1,13 @@
-  // Operations tagged "<%= api.tag.gsub(/[^\x20-\x7e]/, "?") %>".
+<%= doc_block(2, "Operations tagged \"#{Pascal.doc_text(api.tag)}\".") -%>
   <%= api.name %> = class
   private
     FClient: <%= Q::CLIENT %>;
   public
     constructor Create(AClient: <%= Q::CLIENT %>);
 <% api.operations.each do |op| -%>
-<% if op.summary -%>
-    // <%= op.summary %>
-<% end -%>
+<%= method_doc(op, 4) -%>
 <%= signature(nil, op, 4, defaults: true) %>
 <% end -%>
+<%= doc_block(4, "The client the requests go through.") -%>
     property Client: <%= Q::CLIENT %> read FClient;
   end;

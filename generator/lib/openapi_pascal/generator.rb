@@ -35,7 +35,8 @@ module OpenApiPascal
       models = ModelsEmitter.new(schemas, unit_name: models_unit, version_const: version_const,
                                           api_version: @spec.info["version"].to_s, header: header).render
       api = ApiEmitter.new(operations.apis, operations.skipped, unit_name: api_unit, models_unit: models_unit,
-                                                                header: header).render
+                                                                header: header,
+                                                                model_symbols: model_symbols(schemas)).render
       { "#{models_unit}.pas" => models, "#{api_unit}.pas" => api }
     end
 
@@ -47,6 +48,12 @@ module OpenApiPascal
     end
 
     private
+
+    # What the models unit declares at unit level: types and functions.
+    def model_symbols(schemas)
+      schemas.classes.map(&:name) + schemas.enums.flat_map { |e| [e.name, e.to_text, e.from_text] } +
+        schemas.lists.values.flat_map { |l| [l.from_name, l.to_name] }
+    end
 
     def header
       info = @spec.info
