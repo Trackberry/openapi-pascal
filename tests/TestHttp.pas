@@ -272,39 +272,45 @@ begin
     (Pos('error 12157', L) > 0);
 end;
 
-{ badssl.com now and then resets a connection for reasons unrelated to certificates, so
-  retry until the answer is a certificate verdict: the connection must be refused for
-  that reason, never succeed. }
+{ Asks for Url, up to 5 attempts with 1, 2, 4 and 8 seconds between them. badssl.com now and
+  then drops connections for reasons that have nothing to do with certificates, so only a
+  certificate verdict ends the loop early. Result: 1 = the request succeeded, 0 = rejected for a
+  certificate reason, -1 = every attempt failed for some other reason (Msg has the last one). }
+function TlsVerdict(T: THttpTransport; const Url: string; out Msg: string): Integer;
+var
+  Attempt: Integer;
+begin
+  Result := -1;
+  for Attempt := 1 to 5 do
+  begin
+    if Attempt > 1 then
+      Sleep(1000 shl (Attempt - 2));
+    if not TransportRejects(T, Url, Msg) then
+    begin
+      Result := 1;
+      Exit;
+    end;
+    if IsCertificateFailure(Msg) then
+    begin
+      Result := 0;
+      Exit;
+    end;
+  end;
+end;
+
 procedure CheckTlsRejected(const Url: string);
 var
   T: THttpTransport;
-  Msg, LastMsg: string;
-  Attempt: Integer;
-  Rejected, Done: Boolean;
+  Msg: string;
 begin
   T := DefaultTransport;
   try
-    Done := False;
-    LastMsg := '';
-    for Attempt := 1 to 5 do
-    begin
-      Rejected := TransportRejects(T, Url, Msg);
-      if not Rejected then
-      begin
-        Check(False, 'bad certificate was accepted: ' + Url);
-        Done := True;
-        Break;
-      end;
-      LastMsg := Msg;
-      if IsCertificateFailure(Msg) then
-      begin
-        Check(True, 'bad certificate rejected: ' + Url);
-        Done := True;
-        Break;
-      end;
+    case TlsVerdict(T, Url, Msg) of
+      1: Check(False, 'bad certificate was accepted: ' + Url);
+      0: Check(True, 'bad certificate rejected: ' + Url);
+    else
+      Skip('no certificate verdict for ' + Url + ' (network? last error: ' + Msg + ')');
     end;
-    if not Done then
-      Check(False, 'no certificate verdict for ' + Url + ' (last error: ' + LastMsg + ')');
   finally
     T.Free;
   end;
@@ -332,26 +338,17 @@ procedure TestTlsValid;
 var
   T: THttpTransport;
   Msg: string;
-  Attempt: Integer;
-  Ok: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
   T := DefaultTransport;
   try
-    Ok := False;
-    Msg := '';
-    for Attempt := 1 to 5 do
-    begin
-      if not TransportRejects(T, 'https://badssl.com/', Msg) then
-      begin
-        Ok := True;
-        Break;
-      end;
-      if IsCertificateFailure(Msg) then
-        Break; // a real verdict against a valid certificate: do not retry
+    case TlsVerdict(T, 'https://badssl.com/', Msg) of
+      1: Check(True, 'valid certificate accepted');
+      0: Check(False, 'valid certificate rejected: ' + Msg);
+    else
+      Skip('badssl.com unreachable (last error: ' + Msg + ')');
     end;
-    Check(Ok, 'valid certificate accepted: ' + Msg);
   finally
     T.Free;
   end;
@@ -363,7 +360,7 @@ var
   T: TFpHttpTransport;
   Msg: string;
   Attempt: Integer;
-  Ok: Boolean;
+  Done: Boolean;
 begin
   if not TlsTestsEnabled then
     Exit;
@@ -371,14 +368,27 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.CaFile := '/nonexistent/ca.pem';
-    Ok := False;
+    Done := False;
+    Msg := '';
     for Attempt := 1 to 5 do
-      if TransportRejects(T, 'https://badssl.com/', Msg) and (Pos('CA certificates', Msg) > 0) then
+    begin
+      if Attempt > 1 then
+        Sleep(1000 shl (Attempt - 2));
+      if not TransportRejects(T, 'https://badssl.com/', Msg) then
       begin
-        Ok := True;
+        Check(False, 'missing CaFile connected anyway');
+        Done := True;
         Break;
       end;
-    Check(Ok, 'missing CaFile fails closed: ' + Msg);
+      if Pos('CA certificates', Msg) > 0 then
+      begin
+        Check(True, 'missing CaFile fails closed');
+        Done := True;
+        Break;
+      end;
+    end;
+    if not Done then
+      Skip('missing CaFile: no verdict (network? last error: ' + Msg + ')');
   finally
     T.Free;
   end;
@@ -386,39 +396,14 @@ begin
   T := TFpHttpTransport.Create;
   try
     T.InsecureSkipVerify := True;
-    Ok := False;
-    for Attempt := 1 to 5 do
-      if not TransportRejects(T, 'https://self-signed.badssl.com/', Msg) then
-      begin
-        Ok := True;
-        Break;
-      end;
-    Check(Ok, 'InsecureSkipVerify accepts a self-signed certificate: ' + Msg);
+    case TlsVerdict(T, 'https://self-signed.badssl.com/', Msg) of
+      1: Check(True, 'InsecureSkipVerify accepts a self-signed certificate');
+      0: Check(False, 'InsecureSkipVerify still verified: ' + Msg);
+    else
+      Skip('InsecureSkipVerify: self-signed.badssl.com unreachable (last error: ' + Msg + ')');
+    end;
   finally
     T.Free;
-  end;
-end;
-
-{ Retries because badssl.com sometimes resets a connection; Verdict = 1 accepted, 0 rejected for
-  a certificate reason, -1 no verdict. }
-function TlsVerdict(T: THttpTransport; const Url: string; out Msg: string): Integer;
-var
-  Attempt: Integer;
-begin
-  Result := -1;
-  Msg := '';
-  for Attempt := 1 to 5 do
-  begin
-    if not TransportRejects(T, Url, Msg) then
-    begin
-      Result := 1;
-      Exit;
-    end;
-    if IsCertificateFailure(Msg) then
-    begin
-      Result := 0;
-      Exit;
-    end;
   end;
 end;
 
@@ -459,7 +444,12 @@ begin
     T := TFpHttpTransport.Create;
     try
       T.CaFile := Bundle;
-      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 1, 'CaFile alone accepts a valid certificate: ' + Msg);
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(True, 'CaFile alone accepts a valid certificate');
+        0: Check(False, 'CaFile alone rejected a valid certificate: ' + Msg);
+      else
+        Skip('CaFile: badssl.com unreachable (last error: ' + Msg + ')');
+      end;
     finally
       T.Free;
     end;
@@ -485,7 +475,12 @@ begin
     T := TFpHttpTransport.Create;
     try
       T.CaFile := Other;
-      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 0, 'CaFile with an unrelated CA rejects: ' + Msg);
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(False, 'CaFile with an unrelated CA accepted the certificate');
+        0: Check(True, 'CaFile with an unrelated CA rejects');
+      else
+        Skip('CaFile unrelated CA: no verdict (last error: ' + Msg + ')');
+      end;
     finally
       T.Free;
       DeleteFile(Other);
@@ -505,7 +500,12 @@ begin
     T := TFpHttpTransport.Create;
     try
       T.CaPath := Dir;
-      Check(TlsVerdict(T, 'https://badssl.com/', Msg) = 1, 'CaPath alone accepts a valid certificate: ' + Msg);
+      case TlsVerdict(T, 'https://badssl.com/', Msg) of
+        1: Check(True, 'CaPath alone accepts a valid certificate');
+        0: Check(False, 'CaPath alone rejected a valid certificate: ' + Msg);
+      else
+        Skip('CaPath: badssl.com unreachable (last error: ' + Msg + ')');
+      end;
     finally
       T.Free;
     end;
