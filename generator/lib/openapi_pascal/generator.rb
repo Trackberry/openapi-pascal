@@ -7,7 +7,7 @@ module OpenApiPascal
   class Generator
     attr_reader :notes, :skipped_operations
 
-    def initialize(spec, unit_prefix:, class_prefix: "T", header_comment: nil)
+    def initialize(spec, unit_prefix:, class_prefix: "T", header_comment: nil, runtime_namespace: Q::DEFAULT_NAMESPACE)
       unless unit_prefix.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z/)
         raise Error, "--unit-prefix must be a Pascal unit name such as Trackberry"
       end
@@ -15,6 +15,8 @@ module OpenApiPascal
         raise Error, "--class-prefix must be a Pascal identifier"
       end
 
+      Runtime.check_namespace!(runtime_namespace)
+      @runtime_namespace = runtime_namespace
       @spec = spec
       @unit_prefix = unit_prefix
       @class_prefix = class_prefix
@@ -23,6 +25,22 @@ module OpenApiPascal
 
     # Returns { "Prefix.Models.pas" => source, "Prefix.Api.pas" => source }.
     def generate
+      Q.namespace = @runtime_namespace
+      generate_units.transform_values { |source| Runtime.rename_references(source, @runtime_namespace) }
+    ensure
+      Q.namespace = Q::DEFAULT_NAMESPACE
+    end
+
+    def write(output_dir)
+      files = generate
+      FileUtils.mkdir_p(output_dir)
+      files.each { |name, source| File.write(File.join(output_dir, name), source) }
+      files.keys
+    end
+
+    private
+
+    def generate_units
       # A first pass finds the enumerations; the second names them first, in an order of their own.
       first = SchemaBuilder.new(@spec, class_prefix: @class_prefix)
       first.build
@@ -43,15 +61,6 @@ module OpenApiPascal
                                                                 model_symbols: model_symbols(schemas)).render
       { "#{models_unit}.pas" => models, "#{api_unit}.pas" => api }
     end
-
-    def write(output_dir)
-      files = generate
-      FileUtils.mkdir_p(output_dir)
-      files.each { |name, source| File.write(File.join(output_dir, name), source) }
-      files.keys
-    end
-
-    private
 
     # What the models unit declares at unit level: types and functions.
     def model_symbols(schemas)

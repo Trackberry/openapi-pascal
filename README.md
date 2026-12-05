@@ -23,7 +23,19 @@ generator/exe/openapi-pascal --input openapi.json --output src/generated --unit-
 | `--output DIR` | Where `<Prefix>.Models.pas` and `<Prefix>.Api.pas` go. |
 | `--unit-prefix NAME` | Unit name prefix (`Trackberry` gives `Trackberry.Models`, `Trackberry.Api`, `TTrackberry<Tag>Api`). |
 | `--class-prefix T` | Prefix of the model classes (default `T`). |
+| `--runtime-namespace NAME` | Unit name prefix of the runtime the generated code uses (default `OpenApi`, giving `OpenApi.Json`, ...). Use it with the `runtime` subcommand below. |
 | `--header-comment TEXT` | Extra comment lines under the "generated, do not edit" header. |
+
+#### Runtime under your own namespace
+
+The runtime units are called `OpenApi.Json`, `OpenApi.Types`, `OpenApi.Http`, ... Two generated SDKs, or another library with `OpenApi.*` units, would clash in one Delphi project. `openapi-pascal runtime` copies the runtime under a namespace of your choice, renaming the files, the `unit` lines and every reference between the units, and `--runtime-namespace` generates code against that copy:
+
+```sh
+openapi-pascal runtime --namespace Trackberry.Runtime --output src/runtime
+openapi-pascal --input api.json --output src/api --unit-prefix Trackberry --runtime-namespace Trackberry.Runtime
+```
+
+Regenerate the runtime copy whenever you update this tool. The runtime keeps its own unit names in this repository; only the copy is renamed.
 
 The output is deterministic (no timestamps, stable ordering), so CI can regenerate and `git diff --exit-code` against the committed files.
 

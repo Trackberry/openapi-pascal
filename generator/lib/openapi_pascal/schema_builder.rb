@@ -12,8 +12,6 @@ module OpenApiPascal
 
     # Names the generated units already use: the RTL identifiers the generated code refers to
     # unqualified (see Q) and the unit qualifier of the runtime.
-    RESERVED_GLOBALS = (Q::RTL_NAMES + Q::UNITS).freeze
-
     attr_reader :classes, :lists, :enums, :notes, :globals, :class_prefix
 
     # +enum_plan+ (see #enum_plan) names the string enumerations before anything else is named, in
@@ -21,7 +19,7 @@ module OpenApiPascal
     def initialize(spec, class_prefix: "T", taken: [], enum_plan: nil)
       @spec = spec
       @class_prefix = class_prefix
-      @globals = Naming::Scope.new(taken: RESERVED_GLOBALS + taken)
+      @globals = Naming::Scope.new(taken: Q::RTL_NAMES + Q.units + taken)
       @classes = []
       @lists = {}
       @enums = []

@@ -27,11 +27,31 @@ module OpenApiPascal
       Low High Succ Length SetLength Trunc WideChar EArgumentException
     ].freeze
 
-    # First identifiers of the qualified names above. A class member with this name would hide
-    # the unit inside the class's own methods.
-    UNITS = %w[OpenApi].freeze
+    # The runtime namespace the generated code is written for: "OpenApi" is what the templates
+    # say, and the generator rewrites it to the namespace asked for (see Generator).
+    DEFAULT_NAMESPACE = "OpenApi"
 
-    MEMBER_RESERVED = (UNITS + RTL_NAMES).map(&:downcase).to_set.freeze
+    @namespace = DEFAULT_NAMESPACE
+
+    class << self
+      attr_reader :namespace
+
+      def namespace=(value)
+        @namespace = value.to_s
+        @member_reserved = nil
+      end
+
+      # First identifier of the runtime unit names. A class member with this name would hide
+      # the unit inside the class's own methods.
+      def units
+        [namespace.split(".").first]
+      end
+
+      def member_reserved?(name)
+        @member_reserved ||= (units + RTL_NAMES).map(&:downcase).to_set
+        @member_reserved.include?(name.downcase)
+      end
+    end
 
     module_function
 
