@@ -4,7 +4,7 @@ Generate Object Pascal client libraries from an OpenAPI 3.x description, for **D
 
 Work in progress. The design is in [CONTRACT.md](CONTRACT.md).
 
-- The generated code and the runtime use no Delphi-only libraries (no `System.Net.HttpClient`, no `System.JSON`), so they compile with Delphi 2009 or later and with Free Pascal 3.2+.
+- The generated code and the runtime use no Delphi-only libraries (no `System.Net.HttpClient`, no `System.JSON`), so they compile with Delphi 10 Seattle or later and with Free Pascal 3.2.2 (`{$MODE DELPHIUNICODE}`). Free Pascal is the only compiler CI runs; the Delphi side follows its documentation.
 - HTTP goes through a small transport interface: WinHTTP on Windows (HTTPS through the OS, no OpenSSL DLLs), `fphttpclient` on Free Pascal elsewhere, or your own (Indy, ICS, ...).
 - JSON, SHA-256/HMAC and Base64 are plain Pascal in `runtime/`.
 - OpenAPI 3.1 null unions, `oneOf` with discriminators, `allOf` and unknown members are handled.
@@ -29,13 +29,13 @@ The output is deterministic (no timestamps, stable ordering), so CI can regenera
 
 What you get, in short:
 
-- **Models**: one class per schema with a property, a `Has<Prop>` flag and, for nullable properties (`type: [X, "null"]`, `nullable: true`, `oneOf: [{$ref}, {type: null}]`), a `<Prop>IsNull` flag. `FromJson`/`ToJson` round-trip, unknown members are kept in `AdditionalProperties`. Inline objects become `<Parent><Prop>` classes, inline enums stay `string` with `<Class><Prop><Value>` constants, `allOf` is flattened, arrays are `T<Item>List` (a `TObjectList`) or `TStringArray`/`TInt64Array`/... (dynamic arrays from `OpenApi.Types`) for scalars. A parent owns the objects assigned to its properties.
+- **Models**: one class per schema with a property, a `Has<Prop>` flag and, for nullable properties (`type: [X, "null"]`, `nullable: true`, `oneOf: [{$ref}, {type: null}]`), a `<Prop>IsNull` flag. `FromJson`/`ToJson` round-trip, unknown members are kept in `AdditionalProperties`. Inline objects become `<Parent><Prop>` classes, `allOf` is flattened. String enums become enumerated types with an unknown member first (`TShipmentStatus = (ssUnknown, ssInTransit, ...)`, members prefixed with the type's initials) next to a `<Prop>Text` string that keeps unlisted values round-tripping, plus `ShipmentStatusToText`/`ShipmentStatusFromText`. `date-time` is a `TDateTime` (UTC) and `date` a `TDate`, each with `<Prop>Text` and a read-only `<Prop>IsValid` (an invalid string keeps its text, the value is 0, and `ToJson` writes the text back). Arrays of objects are `TObjectList<TFoo>` and arrays of scalars `TArray<string>`/`TArray<Int64>`/... Everything is documented with XMLDoc. A parent owns the objects assigned to its properties.
 - **Unions**: `oneOf`/`anyOf` of `$ref`s with a discriminator (an explicit `propertyName`/`mapping`, or a property that is a `const` or one-value enum in every member) become a base class plus one subclass per member; the base `FromJson` dispatches and keeps an unknown value as a plain base object. Any other union is a raw `TJsonNode`.
 - **API**: one class per first tag, one method per operation named from `operationId`. Path and required query/header parameters are positional, optional query parameters and header parameters (`Idempotency-Key`, ...) go in a generated `T<Operation>Params` class (pass `nil` for none), the JSON body is the model instance (the caller keeps ownership), and the result is the model (the caller frees it), a `TJsonNode`, `TBytes` for downloads, `string` for text, or nothing for 204.
 - **Skipped**: operations with a request body that is not JSON (`multipart/form-data`) get no method and are listed in a comment at the top of the API unit.
 - Pascal is case-insensitive, so identifiers are made unique ignoring case (`Id`, `ID` become `Id`, `Id2`); reserved words and `TObject` members get a trailing underscore (`Type_`, `ClassName_`); names starting with a digit get an `N` prefix.
 
-The generated code uses the runtime in `runtime/` (`OpenApi.Json`, `OpenApi.Types`, `OpenApi.Http`, `OpenApi.Client`) and compiles with Free Pascal 3.2+ and Delphi 2009+. String arrays are `OpenApi.Types.TStringArray` (`array of string`, UnicodeString on both compilers), so non-ASCII member names and values survive on Free Pascal; the generated code never uses `TStringList`, which stores `AnsiString` there and turns characters outside the ANSI code page into `?`. Free Pascal's own `Classes` declares a different `TStringArray`: write `OpenApi.Types.TStringArray`, or put `OpenApi.Types` last in your `uses` clause.
+The generated code uses the runtime in `runtime/` (`OpenApi.Json`, `OpenApi.Types`, `OpenApi.Http`, `OpenApi.Client`) and compiles with Free Pascal 3.2.2 and Delphi 10 Seattle or later. RTL units are listed twice in a conditional uses clause (`System.SysUtils` on Delphi, `SysUtils` on FPC) and are never written qualified in the code, so a schema may be called `TBytes` or `Classes` without trouble. The generated code never uses `TStringList`, which stores `AnsiString` on Free Pascal and turns characters outside the ANSI code page into `?`. It does not use anonymous methods, inline variables, managed records or attributes. See `CONTRACT.md` for the dialect rules and the mapping in detail.
 
 ### Tests
 
@@ -49,7 +49,7 @@ MIT licensed.
 
 ## Runtime
 
-The Pascal units in `runtime/` compile unchanged with Free Pascal 3.2+ and Delphi 2009+. `scripts/test.sh` builds and runs the self-contained test suite with Free Pascal; set `OPENAPI_PASCAL_HTTP_URL` to also run an HTTP smoke test against a URL of your choice.
+The Pascal units in `runtime/` compile unchanged with Free Pascal 3.2.2 and Delphi 10 Seattle or later. `scripts/test.sh` builds and runs the self-contained test suite with Free Pascal, with all warnings and hints on (any warning or hint fails the run); set `OPENAPI_PASCAL_HTTP_URL` to also run an HTTP smoke test against a URL of your choice.
 
 ### HTTPS with Free Pascal (non-Windows)
 
