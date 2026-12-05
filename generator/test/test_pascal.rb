@@ -30,6 +30,9 @@ class PascalTest < Minitest::Test
   def test_doc_text_is_one_line_of_ascii
     assert_equal "The company's name. More text here.", Pascal.doc_text("The  company's name.\n\nMore `text` here.")
     assert_equal "Cafe", Pascal.doc_text("Caf\u00e9")
+    assert_equal "Strasse - \"quoted\" it's 5 EUR...", Pascal.doc_text("Stra\u00dfe \u2013 \u201cquoted\u201d it\u2019s 5 \u20ac\u2026")
+    assert_equal "Use e.g. a port.", Pascal.first_sentence("Use e.g. a port. More.")
+    assert_equal "Takes i.e. this, etc. and 3.5 units.", Pascal.first_sentence("Takes i.e. this, etc. and 3.5 units. Next.")
     assert_nil Pascal.doc_text("   ")
     assert_nil Pascal.doc_text(nil)
     assert Pascal.doc_text("word " * 1000).length <= 1500

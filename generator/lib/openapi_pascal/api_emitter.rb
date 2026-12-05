@@ -36,7 +36,7 @@ module OpenApiPascal
 
     # ---- uses ---------------------------------------------------------------
 
-    RTL_UNITS = [["SysUtils", /\bTBytes\b/], ["Generics.Collections", /\bTObjectList</]].freeze
+    RTL_UNITS = [["SysUtils", /\b(?:TBytes|EArgumentException)\b/], ["Generics.Collections", /\bTObjectList</]].freeze
     RUNTIME_UNITS = %w[Json Types Http Client].map { |u| ["OpenApi.#{u}", /\bOpenApi\.#{u}\./] }.freeze
 
     def uses_clause
@@ -136,6 +136,16 @@ module OpenApiPascal
       end
     end
 
+    # An enum in the path must name a member: the unknown member has no text to put in the URL.
+    def path_checks(op)
+      op.segments.filter_map do |kind, value|
+        next unless kind == :param && value.type.kind == :enum
+
+        "if #{value.name} = #{value.type.enum.unknown} then\n" \
+          "  raise EArgumentException.Create(#{Q::TYPES}.ErrorText(#{Pascal.string_expr("#{value.name} must not be #{value.type.enum.unknown}")}));"
+      end.flat_map { |l| l.split("\n") }
+    end
+
     def path_expr(op)
       parts = op.segments.map do |kind, value|
         if kind == :literal
@@ -147,7 +157,16 @@ module OpenApiPascal
       parts.join(" + ")
     end
 
+    # An enum parameter that is the unknown member has no text to send: it is left out.
+    def unless_unknown(type, expr, statement)
+      type.kind == :enum ? "if #{expr} <> #{type.enum.unknown} then #{statement}" : statement
+    end
+
     def query_add(json, type, expr, explode_list: false)
+      unless_unknown(type, expr, query_add_statement(json, type, expr, explode_list))
+    end
+
+    def query_add_statement(json, type, expr, explode_list)
       name = Pascal.string_expr(json)
       case type.kind
       when :int64 then "LQuery.AddInt64(#{name}, #{expr});"
@@ -191,7 +210,8 @@ module OpenApiPascal
       lines = []
       lines << "LExtra.SetValue('Accept', #{Pascal.string_expr(op.accept)});" if op.accept
       op.header_params.each do |p|
-        lines << "LExtra.SetValue(#{Pascal.string_expr(p.json)}, #{to_text(p.type, p.name)});"
+        lines << unless_unknown(p.type, p.name,
+                                "LExtra.SetValue(#{Pascal.string_expr(p.json)}, #{to_text(p.type, p.name)});")
       end
       optional = (op.params_def ? op.params_def.props : []).select { |p| p.loc == "header" }
       unless optional.empty?
@@ -199,8 +219,9 @@ module OpenApiPascal
         lines << "begin"
         optional.each do |p|
           lines << "  if #{has_check(op, p)} then"
-          lines << "    LExtra.SetValue(#{Pascal.string_expr(p.json)}, " \
-                   "#{to_text(p.type, "#{op.params_name}.#{p.name}")});"
+          lines << "    #{unless_unknown(p.type, "#{op.params_name}.#{p.name}",
+                                    "LExtra.SetValue(#{Pascal.string_expr(p.json)}, " \
+                                    "#{to_text(p.type, "#{op.params_name}.#{p.name}")});")}"
         end
         lines << "end;"
       end
@@ -245,7 +266,7 @@ module OpenApiPascal
                ["finally", "  LExtra.Free;", "end;"]
       end
 
-      lines = ["LPath := #{path_expr(op)};"] + query_lines(op) + call
+      lines = path_checks(op) + ["LPath := #{path_expr(op)};"] + query_lines(op) + call
       lines.concat(post_lines(op))
       lines
     end

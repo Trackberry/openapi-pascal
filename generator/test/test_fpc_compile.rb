@@ -454,7 +454,7 @@ class FpcCompileTest < Minitest::Test
             '"arrived_at":null,"delivery_date":"2026-02-28","legs":[{"origin":"A","state":"done"},{"origin":"B","state":"teleported"}],' +
             '"tags":["a","b"],"counts":[1,9000000000],"weights":[0.5,2],"flags":[true,false],"extra":1}';
         var
-          S, S2: TShipment; N, Back: TJsonNode; L: TObjectList<TLeg>; Leg: TLeg;
+          S, S2: TShipment; N, N2, Back: TJsonNode; Raised: Integer; L: TObjectList<TLeg>; Leg: TLeg;
         begin
           N := TJsonNode.Parse(Doc);
           S := TShipment.FromJson(N);
@@ -496,6 +496,22 @@ class FpcCompileTest < Minitest::Test
           S.ArrivedAtIsNull := False;
           S.ArrivedAt := EncodeDate(2026, 5, 6);
           if not S.ArrivedAtIsValid then Halt(26);
+          // the unknown member and a cleared null write nothing (not "")
+          S.Status := ssUnknown;
+          Back := S.ToJson;
+          if Back.Has('status') then Halt(32);
+          Back.Free;
+          S.ModeIsNull := True;
+          S.ModeIsNull := False;
+          Back := S.ToJson;
+          if Back.Has('mode') then Halt(33);
+          Back.Free;
+          // a list of objects from something that is not an array is an error
+          N2 := TJsonNode.Parse('{}');
+          Raised := 0;
+          try ShipmentListFromJson(N2); except on EJsonError do Inc(Raised); end;
+          N2.Free;
+          if Raised <> 1 then Halt(34);
           // the parent owns an assigned list and frees its items (heaptrc reports a leak otherwise)
           L := TObjectList<TLeg>.Create(True);
           Leg := TLeg.Create; Leg.Origin := 'Z'; Leg.State := lsPlanned; L.Add(Leg);
@@ -554,7 +570,7 @@ class FpcCompileTest < Minitest::Test
         end;
         var
           T: TStub; O: TApiClientOptions; C: TApiClientBase; A: TMdnShipmentsApi;
-          P: TListShipmentsParams; R: TObjectList<TShipment>; Modes: TArray<string>;
+          P: TListShipmentsParams; R: TObjectList<TShipment>; Modes: TArray<string>; Raised: Integer;
         begin
           T := TStub.Create;
           O := TApiClientOptions.Create;
@@ -574,6 +590,9 @@ class FpcCompileTest < Minitest::Test
           R.Free;
           P.Free;
           A.GetByStatus(ssArrived);
+          Raised := 0;
+          try A.GetByStatus(ssUnknown); except on EArgumentException do Inc(Raised); end;
+          if Raised <> 1 then Halt(6);
           if T.Url <> 'http://x/shipments/arrived' then begin Writeln(T.Url); Halt(4); end;
           R := TObjectList<TShipment>.Create(True);
           R.Add(TShipment.Create);
@@ -600,7 +619,7 @@ class FpcCompileTest < Minitest::Test
         var P: TNewPet; J: TJsonNode;
         begin
           P := TNewPet.Create;
-          P.Name := 'Rex'; P.NickNameIsNull := True; P.Status := npsOnHold;
+          P.Name := 'Rex'; P.NickNameIsNull := True; P.Status := psOnHold;
           J := P.ToJson;
           Writeln(J.ToJson);
           J.Free;

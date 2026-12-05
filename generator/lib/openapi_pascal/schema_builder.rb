@@ -16,7 +16,9 @@ module OpenApiPascal
 
     attr_reader :classes, :lists, :enums, :notes, :globals, :class_prefix
 
-    def initialize(spec, class_prefix: "T", taken: [])
+    # +enum_plan+ (see #enum_plan) names the string enumerations before anything else is named, in
+    # an order that depends on the enumerations only, never on the order the schemas are visited.
+    def initialize(spec, class_prefix: "T", taken: [], enum_plan: nil)
       @spec = spec
       @class_prefix = class_prefix
       @globals = Naming::Scope.new(taken: RESERVED_GLOBALS + taken)
@@ -24,12 +26,27 @@ module OpenApiPascal
       @lists = {}
       @enums = []
       @enum_defs = {}
+      @enum_seen = {}
       @component_classes = {}
       @component_types = {}
       @unions = {}
       @notes = []
       @filled = 0
       @finalized = 0
+      (enum_plan || []).each { |values, ctx, doc| @enum_defs[values] = build_enum(ctx, values, doc) }
+    end
+
+    # [[values, type name stem, description], ...] of every string enumeration met so far, in the
+    # order the types are named. Enumerations are equal when their value lists are (descriptions
+    # and examples do not count). The stem is the shortest (then alphabetically first) of the names
+    # the enumeration was met under, the description the one found under that name, and the list
+    # is sorted by stem, so the names do not depend on which schema the traversal reached first.
+    def enum_plan
+      @enum_seen.map do |values, seen|
+        ctx, doc = seen.min_by { |c, _| [c.length, c] }
+        doc ||= seen.map(&:last).compact.min
+        [values, ctx, doc]
+      end.sort_by { |values, ctx, _| [ctx, values.join("\0")] }
     end
 
     def schemas
@@ -254,16 +271,18 @@ module OpenApiPascal
       values = string_enum(s)
       return nil unless values
 
-      # The same schema (an allOf copies the properties of its members into every class that lists
-      # them) gives the same type, and so does an equal inline enumeration found elsewhere.
-      @enum_defs[s] ||= build_enum(ctx, values.uniq, s)
+      # The same list of values (an allOf copies the properties of its members into every class that
+      # lists them) gives the same type, wherever it is found.
+      key = values.uniq
+      (@enum_seen[key] ||= []) << [ctx, Pascal.doc_text(s["description"])]
+      @enum_defs[key] ||= build_enum(ctx, key, Pascal.doc_text(s["description"]))
     end
 
     # TShipmentStatus = (ssUnknown, ssInTransit, ...): members are prefix + PascalCased value, the
     # prefix is the initials of the type name (extended until every member name is free), and
     # <prefix>Unknown comes first. The members are global identifiers (unscoped enumeration, the
     # only form both Delphi 10 and FPC 3.2.2 compile alike), so each one is claimed in +globals+.
-    def build_enum(ctx, values, schema)
+    def build_enum(ctx, values, doc)
       type_name = @globals.claim("#{@class_prefix}#{ctx}")
       base = type_name.delete_prefix(@class_prefix)
       names = enum_member_names(values)
@@ -272,7 +291,7 @@ module OpenApiPascal
       unknown = @globals.claim("#{prefix}Unknown")
       def_ = EnumDef.new(type_name, base, prefix, unknown, members,
                          @globals.claim("#{base}ToText"), @globals.claim("#{base}FromText"),
-                         @globals.claim("#{base}Texts"), Pascal.doc_text(schema["description"]))
+                         @globals.claim("#{base}Texts"), doc)
       @enums << def_
       def_
     end

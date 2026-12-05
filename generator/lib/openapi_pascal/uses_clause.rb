@@ -12,8 +12,10 @@ module OpenApiPascal
     # +rtl+ and +runtime+ are [[unit, pattern], ...]: a unit is used when its pattern matches the
     # +body+. +own+ units (the models unit) are always listed when +own_pattern+ matches.
     def render(body, rtl:, runtime:)
-      rtl_units = rtl.select { |_, pattern| body.match?(pattern) }.map(&:first)
-      runtime_units = runtime.select { |_, pattern| body.match?(pattern) }.map(&:first)
+      # comment lines (doc comments, the header, the list of skipped operations) do not use a unit
+      code = body.gsub(%r{^[ \t]*//[^\n]*\n}, "")
+      rtl_units = rtl.select { |_, pattern| code.match?(pattern) }.map(&:first)
+      runtime_units = runtime.select { |_, pattern| code.match?(pattern) }.map(&:first)
       return "" if rtl_units.empty? && runtime_units.empty?
 
       lines = ["uses"]

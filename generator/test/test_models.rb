@@ -98,15 +98,15 @@ class ModelsTest < Minitest::Test
   end
 
   def test_string_enums_become_enumerated_types_with_an_unknown_member_first
-    assert_has @models, "  TNewPetStatus = (npsUnknown, npsAvailable, npsSold, npsOnHold);\n"
+    assert_has @models, "  TPetStatus = (psUnknown, psAvailable, psSold, psOnHold);\n"
     assert_has @models, "  TColour = (coUnknown, coRed, coGreen);\n"
     decl = class_decl(@models, "TNewPet")
-    assert_has decl, "property Status: TNewPetStatus read FStatus write SetStatus;"
+    assert_has decl, "property Status: TPetStatus read FStatus write SetStatus;"
     assert_has decl, "property StatusText: string read FStatusText write SetStatusText;"
-    assert_has @models, "NewPetStatusTexts: array[TNewPetStatus] of string = (\n    '', 'available', 'sold', 'on-hold');"
-    assert_has @models, "function NewPetStatusToText(AValue: TNewPetStatus): string;"
-    assert_has @models, "function NewPetStatusFromText(const AText: string): TNewPetStatus;"
-    refute_has @models, "NewPetStatusAvailable"
+    assert_has @models, "PetStatusTexts: array[TPetStatus] of string = (\n    '', 'available', 'sold', 'on-hold');"
+    assert_has @models, "function PetStatusToText(AValue: TPetStatus): string;"
+    assert_has @models, "function PetStatusFromText(const AText: string): TPetStatus;"
+    refute_has @models, "PetStatusAvailable"
   end
 
   def test_an_equal_enumeration_elsewhere_shares_the_type
@@ -114,7 +114,7 @@ class ModelsTest < Minitest::Test
     assert_has class_decl(@models, "TNewPetToys"), "property Colour: TColour read"
     refute_has @models, "TNewPetToysColour"
     # allOf copies the status property into TPet
-    assert_has class_decl(@models, "TPet"), "property Status: TNewPetStatus read"
+    assert_has class_decl(@models, "TPet"), "property Status: TPetStatus read"
   end
 
   def test_enum_text_keeps_unknown_values_and_the_raw_json_value
@@ -122,8 +122,8 @@ class ModelsTest < Minitest::Test
     assert_has from, "Result.StatusText := V.AsString;"
     to = method_impl(@models, "function TNewPet.ToJson")
     assert_has to, "Result.Put('status', OpenApi.Json.TJsonNode.NewString(FStatusText))"
-    assert_has method_impl(@models, "procedure TNewPet.SetStatus"), "FStatusText := NewPetStatusToText(AValue);"
-    assert_has method_impl(@models, "procedure TNewPet.SetStatusText"), "FStatus := NewPetStatusFromText(AValue);"
+    assert_has method_impl(@models, "procedure TNewPet.SetStatus"), "FStatusText := PetStatusToText(AValue);"
+    assert_has method_impl(@models, "procedure TNewPet.SetStatusText"), "FStatus := PetStatusFromText(AValue);"
   end
 
   def test_dates_keep_their_text_and_a_validity_flag
@@ -165,6 +165,46 @@ class ModelsTest < Minitest::Test
     assert_has decl, "property KindIsNull: Boolean"
     assert_has method_impl(models, "procedure THolder.SetKindIsNull"), "FKind := hkUnknown;"
     assert_has method_impl(models, "procedure THolder.SetKind"), "FKindIsNull := False;"
+  end
+
+  def test_enum_names_and_prefixes_do_not_depend_on_the_order_of_the_schemas
+    schemas = {
+      "Zebra" => { "type" => "object", "properties" => {
+        "kind" => { "type" => "string", "enum" => %w[a b], "description" => "Zebra kind." } } },
+      "Aardvark" => { "type" => "object", "properties" => {
+        "kind" => { "type" => "string", "enum" => %w[a b] },
+        "state" => { "type" => "string", "enum" => %w[x y] } } },
+      "Ant" => { "type" => "object", "properties" => {
+        "state" => { "type" => "string", "enum" => %w[x z], "examples" => ["x"] } } }
+    }
+    reversed = schemas.to_a.reverse.to_h
+    reversed["Zebra"] = Marshal.load(Marshal.dump(schemas["Zebra"])).tap { |z| z["properties"]["kind"].delete("description") }
+    a, = generate(doc_with(schemas))
+    b, = generate(doc_with(reversed))
+    types = ->(m) { m.scan(/^  (T\w+) = \(.*?\);$/).flatten.sort }
+    assert_equal types.call(a), types.call(b)
+    assert_equal a.scan(/^  T\w+ = \(.*?\);$/).sort, b.scan(/^  T\w+ = \(.*?\);$/).sort
+    # equal value lists share one type whatever else the schema says
+    assert_equal 1, a.scan(/^  T\w+ = \(\w+Unknown, \w+A, \w+B\);$/).size
+  end
+
+  def test_unknown_and_cleared_values_are_left_out_of_the_json
+    spec = doc_with("Holder" => { "type" => "object", "properties" => {
+      "kind" => { "type" => ["string", "null"], "enum" => %w[a b] },
+      "day" => { "type" => "string", "format" => "date" }
+    } })
+    models, = generate(spec)
+    to = method_impl(models, "function THolder.ToJson")
+    assert_has to, "if FHasKind then"
+    assert_has to, "else if (FKindText <> '') then"
+    assert_has to, "if FHasDay and (FDayText <> '') then"
+    assert_has method_impl(models, "procedure THolder.SetDay"), "FDay := Trunc(AValue);"
+  end
+
+  def test_list_from_json_raises_on_a_non_array
+    from = method_impl(@models, "function PetListFromJson")
+    assert_has from, "(ANode = nil) or (ANode.Kind = OpenApi.Json.jkNull)"
+    assert_has from, "raise OpenApi.Json.EJsonError.Create(OpenApi.Types.ErrorText('expected a JSON array'));"
   end
 
   def test_enum_prefixes_do_not_collide

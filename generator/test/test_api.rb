@@ -49,7 +49,7 @@ class ApiTest < Minitest::Test
     decl = params_decl(@api, "TListPetsParams")
     assert_has decl, "property Limit: Int64 read FLimit write SetLimit;"
     assert_has decl, "property HasLimit: Boolean"
-    assert_has decl, "property Status: TNewPetStatus read"
+    assert_has decl, "property Status: TPetStatus read"
     assert_has decl, "property Tag: TArray<string> read FTag write SetTag;"
     assert_has decl, "property OnlyMine: Boolean read"
     assert_has decl, "property MinWeight: Double read"
@@ -59,7 +59,7 @@ class ApiTest < Minitest::Test
   def test_query_values_are_added_with_the_right_builder_call
     impl = method_impl(@api, "function TDemoPetsApi.ListPets")
     assert_has impl, "LQuery.AddInt64('limit', Params.Limit);"
-    assert_has impl, "LQuery.Add('status', NewPetStatusToText(Params.Status));"
+    assert_has impl, "LQuery.Add('status', PetStatusToText(Params.Status));"
     assert_has impl, "LQuery.Add('tag', OpenApi.Types.JoinValues(Params.Tag, ','));" # form, explode false
     assert_has impl, "LQuery.AddArray('colour', Params.Colour);" # form, exploded by default
     assert_has impl, "LQuery.AddBoolean('only_mine', Params.OnlyMine);"
@@ -235,6 +235,8 @@ class ApiTest < Minitest::Test
     assert_has api, "procedure GetX(Kind: TGetXKind; Since: TDateTime; Params: TGetXParams = nil);"
     impl = method_impl(api, "procedure TDemoXApi.GetX")
     assert_has impl, "OpenApi.Client.EncodePathSegment(GetXKindToText(Kind))"
+    assert_has impl, "if Kind = gxkUnknown then\n    raise EArgumentException.Create(OpenApi.Types.ErrorText('Kind must not be gxkUnknown'));"
+    assert_has impl, "if Params.Mode <> gxmUnknown then"
     assert_has impl, "LQuery.Add('since', OpenApi.Types.FormatIso8601(Since));"
     assert_has impl, "LQuery.Add('until', OpenApi.Types.FormatIso8601(Params.Until_));"
     assert_has impl, "LQuery.Add('mode', GetXModeToText(Params.Mode));"

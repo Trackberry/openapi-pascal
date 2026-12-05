@@ -23,7 +23,11 @@ module OpenApiPascal
 
     # Returns { "Prefix.Models.pas" => source, "Prefix.Api.pas" => source }.
     def generate
-      schemas = SchemaBuilder.new(@spec, class_prefix: @class_prefix)
+      # A first pass finds the enumerations; the second names them first, in an order of their own.
+      first = SchemaBuilder.new(@spec, class_prefix: @class_prefix)
+      first.build
+      OperationBuilder.new(@spec, first, unit_prefix: @unit_prefix).build
+      schemas = SchemaBuilder.new(@spec, class_prefix: @class_prefix, enum_plan: first.enum_plan)
       schemas.build
       operations = OperationBuilder.new(@spec, schemas, unit_prefix: @unit_prefix).build
       version_const = schemas.globals.claim("#{Naming.pascal(@unit_prefix)}ApiVersion")

@@ -24,7 +24,7 @@ module OpenApiPascal
     # RTL types and routines that generated declarations and bodies use unqualified.
     RTL_NAMES = %w[
       TObject TObjectList TArray TBytes TDateTime TDate
-      Low High Succ Length SetLength
+      Low High Succ Length SetLength Trunc WideChar EArgumentException
     ].freeze
 
     # First identifiers of the qualified names above. A class member with this name would hide

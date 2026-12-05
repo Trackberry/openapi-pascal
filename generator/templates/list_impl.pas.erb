@@ -3,8 +3,10 @@ var
   I: Integer;
 begin
   Result := nil;
-  if (ANode = nil) or (ANode.Kind <> <%= Q.kind(:array) %>) then
+  if (ANode = nil) or (ANode.Kind = <%= Q.kind(:null) %>) then
     Exit;
+  if ANode.Kind <> <%= Q.kind(:array) %> then
+    raise OpenApi.Json.EJsonError.Create(OpenApi.Types.ErrorText('expected a JSON array'));
   Result := TObjectList<<%= l.item.name %>>.Create(True);
   try
     for I := 0 to ANode.Count - 1 do

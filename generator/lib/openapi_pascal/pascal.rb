@@ -84,7 +84,8 @@ module OpenApiPascal
     def comment_text(text, limit: 150)
       return nil if text.nil?
 
-      flat = text.to_s.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
+      flat = text.to_s.gsub(/[^\x00-\x7f]/) { |c| TRANSLITERATIONS.fetch(c, c) }
+      flat = flat.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
       flat = flat.delete("`").gsub(/\s+/, " ").strip
       return nil if flat.empty?
 
@@ -96,10 +97,23 @@ module OpenApiPascal
     # The text of a description as one line of ASCII for documentation comments: whitespace
     # collapsed, markdown backticks dropped, non-ASCII characters transliterated or dropped
     # (the same rule as comment_text), cut at +limit+ characters. nil when nothing is left.
+    # What NFKD does not turn into plain ASCII: written out instead of dropped.
+    TRANSLITERATIONS = {
+      "\u00df" => "ss", "\u00e6" => "ae", "\u00c6" => "AE", "\u0153" => "oe", "\u0152" => "OE",
+      "\u00f8" => "o", "\u00d8" => "O", "\u0111" => "d", "\u0110" => "D", "\u0142" => "l", "\u0141" => "L",
+      "\u00f0" => "d", "\u00fe" => "th",
+      "\u2018" => "'", "\u2019" => "'", "\u201a" => "'", "\u201b" => "'",
+      "\u201c" => '"', "\u201d" => '"', "\u201e" => '"',
+      "\u2010" => "-", "\u2011" => "-", "\u2012" => "-", "\u2013" => "-", "\u2014" => "-", "\u2212" => "-",
+      "\u2026" => "...", "\u20ac" => "EUR", "\u00a3" => "GBP", "\u00a5" => "JPY", "\u00a0" => " ",
+      "\u2022" => "*", "\u00b7" => "*", "\u00d7" => "x", "\u2192" => "->", "\u2190" => "<-"
+    }.freeze
+
     def doc_text(text, limit: 1500)
       return nil if text.nil?
 
-      flat = text.to_s.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
+      flat = text.to_s.gsub(/[^\x00-\x7f]/) { |c| TRANSLITERATIONS.fetch(c, c) }
+      flat = flat.unicode_normalize(:nfkd).encode("ASCII", undef: :replace, invalid: :replace, replace: "")
       flat = flat.delete("`").gsub(/\s+/, " ").strip
       return nil if flat.empty?
 
@@ -107,9 +121,19 @@ module OpenApiPascal
       flat
     end
 
-    # The first sentence of a doc_text.
+    # The first sentence of a doc_text. A full stop after an abbreviation (e.g., i.e., etc., vs.)
+    # does not end it; neither does one inside a number (3.5 has no space after the point).
     def first_sentence(text)
-      text && (text[/\A.*?[.!?](?=\s|\z)/] || text)
+      return text unless text
+
+      pos = 0
+      while (m = /[.!?](?=\s|\z)/.match(text, pos))
+        head = text[0, m.begin(0)]
+        return text[0, m.end(0)] unless m[0] == "." && head.match?(/(?:\A|\W)(?:e\.g|i\.e|etc|vs|cf|approx|incl|no)\z/i)
+
+        pos = m.end(0)
+      end
+      text
     end
 
     def xml_escape(text)

@@ -121,7 +121,8 @@ module OpenApiPascal
         out << "    #{p.field} := AValue;"
         out << "  end;"
       else
-        out << "  #{p.field} := AValue;"
+        # a TDate holds whole days: the time of day is dropped
+        out << "  #{p.field} := #{p.type.kind == :date ? 'Trunc(AValue)' : 'AValue'};"
         out << "  #{p.raw_field} := #{typed_to_text(p, 'AValue')};" if p.type.textual?
         out << "  #{p.valid_field} := True;" if p.date?
       end
@@ -230,12 +231,17 @@ module OpenApiPascal
       put = ->(expr) { "Result.Put(#{name}, #{expr})" }
       value = to_expr(p.type, p.type.textual? ? p.raw_field : p.field)
       guard = p.type.owned_object? ? "(#{p.field} <> nil)" : nil
+      # an enum or date without text (the unknown member, a cleared value) is left out
+      unset = p.type.textual? ? "(#{p.raw_field} <> '')" : nil
       if p.nullable?
         null_test = [p.null_field, (p.type.owned_object? ? "(#{p.field} = nil)" : nil)].compact.join(" or ")
-        ["if #{p.has_field} then", "begin", "  if #{null_test} then",
-         "    #{put.call("#{Q::NODE}.NewNull")}", "  else", "    #{put.call(value)};", "end;"]
+        lines = ["if #{p.has_field} then", "begin", "  if #{null_test} then",
+                 "    #{put.call("#{Q::NODE}.NewNull")}"]
+        lines.concat(unset ? ["  else if #{unset} then", "    #{put.call(value)};", "end;"] :
+                             ["  else", "    #{put.call(value)};", "end;"])
+        lines
       else
-        cond = [p.has_field, guard].compact.join(" and ")
+        cond = [p.has_field, guard, unset].compact.join(" and ")
         ["if #{cond} then", "  #{put.call(value)};"]
       end
     end
