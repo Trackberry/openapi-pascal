@@ -14,7 +14,7 @@ module OpenApiPascal
 
   Operation = Struct.new(
     :id, :http, :path, :tag, :name, :summary, :segments, :path_params, :query_params, :header_params,
-    :body, :body_required, :body_name, :params_def, :params_name, :result, :skip_reason,
+    :body, :body_required, :body_name, :params_def, :params_name, :result, :accept, :skip_reason,
     keyword_init: true
   )
 
@@ -207,6 +207,8 @@ module OpenApiPascal
           else
             TypeRef.of(:bytes)
           end
+        # The runtime asks for JSON unless told otherwise: file and text results name their own types.
+        operation.accept = content.keys.join(", ") unless mime
         break
       end
     end

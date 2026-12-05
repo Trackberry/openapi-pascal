@@ -142,6 +142,7 @@ module OpenApiPascal
 
     def header_lines(op)
       lines = []
+      lines << "LExtra.SetValue('Accept', #{Pascal.string_expr(op.accept)});" if op.accept
       op.header_params.each do |p|
         lines << "LExtra.SetValue(#{Pascal.string_expr(p.json)}, #{to_text(p.type, p.name)});"
       end
@@ -160,7 +161,7 @@ module OpenApiPascal
     end
 
     def has_headers?(op)
-      !op.header_params.empty? || (op.params_def && op.params_def.props.any? { |p| p.loc == "header" })
+      !op.accept.nil? || !op.header_params.empty? || (op.params_def && op.params_def.props.any? { |p| p.loc == "header" })
     end
 
     def json_body?(op)

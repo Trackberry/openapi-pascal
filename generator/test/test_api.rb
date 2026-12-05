@@ -99,6 +99,33 @@ class ApiTest < Minitest::Test
     assert_has impl, "LResp.Free;"
   end
 
+  def test_binary_and_text_results_ask_for_their_own_media_type
+    photo = method_impl(@api, "function TDemoPetsApi.DownloadPhoto")
+    assert_has photo, "LExtra := OpenApi.Http.THttpHeaders.Create;"
+    assert_match(/LExtra\.SetValue\('Accept', '(image|application)\/[a-z.+-]+'\);/, photo)
+    assert_has photo, "LExtra.Free;"
+    reset = method_impl(@api, "function TDemoErpSandboxApi.ResetSandbox")
+    assert_has reset, "LExtra.SetValue('Accept', 'text/csv');"
+    assert_has reset, "FClient.Send('POST', LPath, nil, LExtra)"
+  end
+
+  def test_json_results_leave_accept_to_the_runtime
+    refute_has method_impl(@api, "function TDemoPetsApi.CreatePet"), "'Accept'"
+  end
+
+  def test_several_response_media_types_are_all_accepted
+    spec = doc_with({}, paths: { "/f" => { "get" => { "operationId" => "get_file", "tags" => ["F"],
+      "parameters" => [{ "name" => "X-Mode", "in" => "header", "required" => true, "schema" => { "type" => "string" }}],
+      "responses" => { "200" => { "description" => "ok", "content" => {
+        "application/pdf" => { "schema" => { "type" => "string", "format" => "binary" } },
+        "image/png" => { "schema" => { "type" => "string", "format" => "binary" } } } } } } } })
+    _models, api, = generate(spec)
+    impl = method_impl(api, "function TDemoFApi.GetFile")
+    assert_has impl, "LExtra.SetValue('Accept', 'application/pdf, image/png');"
+    assert_has impl, "LExtra.SetValue('X-Mode', XMode);"
+    assert_equal 1, impl.scan("LExtra := ").size
+  end
+
   def test_text_response_returns_string
     assert_has @api, "function ResetSandbox: string;"
   end
