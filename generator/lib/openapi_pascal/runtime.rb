@@ -11,19 +11,31 @@ module OpenApiPascal
     SOURCE = File.expand_path("../../../runtime", __dir__)
     NAMESPACE = /\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z/
     # Unit scopes of the Delphi RTL, VCL and FMX: a unit called Data.Json would hide theirs.
-    RTL_NAMESPACES = %w[System Data Winapi Vcl Fmx Soap Xml Web Datasnap Generics Posix Macapi Ios Androidapi
-                        Bde Dbx Fmxdesign Ide Vclx].freeze
-    # The units of the runtime, which are the only OpenApi.* names the generator and the copy rename.
-    UNIT_NAMES = /\bOpenApi\.(?:Json|Types|Client|Hash|Http(?:\.(?:WinHttp|FpHttp|NetHttp))?)\b/
+    # REST matters most: Delphi ships REST.Json, REST.Types and REST.Client.
+    RTL_NAMESPACES = %w[System Data Winapi Vcl Fmx Soap Xml Web Datasnap Generics Posix Macapi iOSapi Androidapi
+                        REST FireDAC Bde Dbx Fmxdesign Ide Vclx].freeze
+    # The units of the runtime (every runtime/OpenApi.*.pas, longest first so OpenApi.Http.WinHttp wins
+    # over OpenApi.Http), which are the only OpenApi.* names the generator and the copy rename.
+    RUNTIME_UNITS = Dir.children(SOURCE).grep(/\AOpenApi\..*\.pas\z/).map { |f| f.delete_suffix(".pas") }
+                       .sort_by { |u| [-u.length, u] }.freeze
+    UNIT_NAMES = /\b(?:#{RUNTIME_UNITS.map { |u| Regexp.escape(u) }.join("|")})\b/
 
     module_function
 
+    # True when +name+ is a valid unit name prefix with no reserved word and no RTL scope first.
+    def valid_prefix?(name)
+      segments = name.to_s.split(".")
+      name.to_s.match?(NAMESPACE) && segments.none? { |s| Naming.keyword?(s) } &&
+        RTL_NAMESPACES.none? { |n| n.casecmp?(segments.first) }
+    end
+
+    # True when units named +prefix+.X would be taken for (or hide) a runtime unit: OpenApi.Client.Models.
+    def clashes_with_runtime?(prefix)
+      RUNTIME_UNITS.any? { |u| prefix.casecmp?(u) || prefix.downcase.start_with?("#{u.downcase}.") }
+    end
+
     def check_namespace!(namespace)
-      segments = namespace.to_s.split(".")
-      if namespace.to_s.match?(NAMESPACE) && segments.none? { |s| Naming.keyword?(s) } &&
-         !RTL_NAMESPACES.any? { |n| n.casecmp?(segments.first) }
-        return
-      end
+      return if valid_prefix?(namespace)
 
       raise Error, "--runtime-namespace must be a Pascal unit name prefix such as Trackberry.Runtime " \
                    "(no reserved words, and not one of the RTL scopes #{RTL_NAMESPACES.first(8).join(', ')}, ...)"

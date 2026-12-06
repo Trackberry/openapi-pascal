@@ -60,10 +60,29 @@ class RuntimeNamespaceTest < Minitest::Test
   end
 
   def test_namespace_rejects_reserved_words_and_rtl_scopes
-    %w[System.Rt Data.Json winapi.X Vcl Fmx.Rt Soap Xml.Rt Web.Rt Datasnap.Rt Generics.X Acme.Label Acme.Type.Rt Begin].each do |ns|
+    %w[System.Rt Data.Json winapi.X Vcl Fmx.Rt Soap Xml.Rt Web.Rt Datasnap.Rt Generics.X REST Rest.Rt iOSapi.Rt Acme.Label Acme.Type.Rt Begin].each do |ns|
       assert_raises(OpenApiPascal::Error, ns) { OpenApiPascal::Runtime.check_namespace!(ns) }
     end
     %w[OpenApi Acme.Rt Trackberry.Runtime Systems.Rt].each { |ns| OpenApiPascal::Runtime.check_namespace!(ns) }
+  end
+
+  def test_unit_prefix_must_not_clash_with_runtime_or_rtl
+    %w[OpenApi.Client OpenApi.Json.Pets openapi.http REST.Pets System Acme.Label].each do |prefix|
+      assert_raises(OpenApiPascal::Error, prefix) { OpenApiPascal::Generator.new(fixture_spec("modern31.json"), unit_prefix: prefix) }
+    end
+    OpenApiPascal::Generator.new(fixture_spec("modern31.json"), unit_prefix: "OpenApi.Pets")
+  end
+
+  def test_runtime_units_cover_every_runtime_file
+    files = Dir.children(OpenApiPascal::Runtime::SOURCE).grep(/\.pas\z/).map { |f| f.delete_suffix(".pas") }
+    assert_equal files.sort, OpenApiPascal::Runtime::RUNTIME_UNITS.sort
+    Dir.mktmpdir do |dir|
+      OpenApiPascal::Runtime.copy("Acme.Rt", dir).each do |name|
+        text = File.read(File.join(dir, name), encoding: "BINARY")
+        assert_match(/^unit Acme\.Rt\./, text, name)
+        refute_match(/\bOpenApi\.(?:#{files.map { |f| Regexp.escape(f.delete_prefix("OpenApi.")) }.join("|")})\b/, text, name)
+      end
+    end
   end
 
   def test_only_the_runtimes_own_units_are_renamed

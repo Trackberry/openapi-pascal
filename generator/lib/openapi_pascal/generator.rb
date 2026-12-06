@@ -8,8 +8,12 @@ module OpenApiPascal
     attr_reader :notes, :skipped_operations
 
     def initialize(spec, unit_prefix:, class_prefix: "T", header_comment: nil, runtime_namespace: Q::DEFAULT_NAMESPACE)
-      unless unit_prefix.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z/)
-        raise Error, "--unit-prefix must be a Pascal unit name such as Trackberry"
+      unless Runtime.valid_prefix?(unit_prefix)
+        raise Error, "--unit-prefix must be a Pascal unit name such as Trackberry " \
+                     "(no reserved words, and not starting with an RTL scope such as System or REST)"
+      end
+      if Runtime.clashes_with_runtime?(unit_prefix)
+        raise Error, "--unit-prefix #{unit_prefix} would clash with the runtime unit of the same name"
       end
       unless class_prefix.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
         raise Error, "--class-prefix must be a Pascal identifier"
