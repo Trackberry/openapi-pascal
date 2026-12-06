@@ -1,0 +1,10 @@
+# Monthly, one grouped PR per ecosystem. The Pascal code itself has no package dependencies.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ["*"]
