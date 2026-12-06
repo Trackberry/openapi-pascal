@@ -14,6 +14,7 @@ function Bytes(const S: string): TBytes;
 var
   I: Integer;
 begin
+  Result := nil;
   SetLength(Result, Length(S));
   for I := 1 to Length(S) do
     Result[I - 1] := Ord(S[I]);
@@ -21,6 +22,7 @@ end;
 
 function RepeatByte(Value: Byte; Count: Integer): TBytes;
 begin
+  Result := nil;
   SetLength(Result, Count);
   if Count > 0 then
     FillChar(Result[0], Count, Value);
@@ -28,7 +30,7 @@ end;
 
 function Hex(const B: TBytes): string;
 const
-  Digits = '0123456789abcdef';
+  Digits: string = '0123456789abcdef';
 var
   I: Integer;
 begin
@@ -41,9 +43,10 @@ function FromHex(const S: string): TBytes;
 var
   I: Integer;
 begin
+  Result := nil;
   SetLength(Result, Length(S) div 2);
   for I := 0 to Length(Result) - 1 do
-    Result[I] := StrToInt('$' + Copy(S, I * 2 + 1, 2));
+    Result[I] := StrToInt(AnsiString('$' + Copy(S, I * 2 + 1, 2)));
 end;
 
 procedure TestSha256Vectors;
@@ -149,10 +152,11 @@ var
 begin
   for L := 0 to 40 do
   begin
+    B := nil;
     SetLength(B, L);
     for I := 0 to L - 1 do
       B[I] := Byte(I * 37 + L);
-    Check(ConstantTimeEquals(B, Base64Decode(Base64Encode(B))), 'round trip length ' + IntToStr(L));
+    Check(ConstantTimeEquals(B, Base64Decode(Base64Encode(B))), 'round trip length ' + Int64ToText(L));
   end;
 end;
 
@@ -179,7 +183,7 @@ begin
   Check(U = LowerCase(U), 'lowercase');
   for I := 1 to Length(U) do
     if (I <> 9) and (I <> 14) and (I <> 19) and (I <> 24) then
-      Check(Pos(U[I], '0123456789abcdef') > 0, 'hex digit at ' + IntToStr(I));
+      Check(Pos(U[I], '0123456789abcdef') > 0, 'hex digit at ' + Int64ToText(I));
   Check(U <> V, 'two UUIDs differ');
 end;
 

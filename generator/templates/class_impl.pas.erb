@@ -2,6 +2,10 @@
 <% c.props.each do |p| -%>
 
 <%= text(setter_lines(c, p)) %>
+<% if p.type.textual? -%>
+
+<%= text(raw_setter_lines(c, p)) %>
+<% end -%>
 <% if p.nullable? -%>
 
 <%= text(null_setter_lines(c, p)) %>
@@ -65,7 +69,7 @@ begin
 <% if c.keeps_additional? -%>
     for I := 0 to ANode.Count - 1 do
 <% if c.known_const -%>
-      if not IsKnownMember(ANode.Names(I), <%= c.known_const %>) then
+      if not <%= Q::IS_KNOWN_MEMBER %>(ANode.Names(I), <%= c.known_const %>) then
         Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
 <% else -%>
       Result.AdditionalProperties.Put(ANode.Names(I), ANode.Find(ANode.Names(I)).Clone);
@@ -73,7 +77,6 @@ begin
 <% end -%>
   except
     Result.Free;
-    Result := nil;
     raise;
   end;
 end;
@@ -98,7 +101,6 @@ begin
 <% end -%>
   except
     Result.Free;
-    Result := nil;
     raise;
   end;
 <% end -%>

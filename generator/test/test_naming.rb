@@ -59,29 +59,44 @@ end
 class QualifiedNamesTest < Minitest::Test
   include TestHelper
 
-  def test_schema_named_like_an_rtl_class_keeps_its_name_and_rtl_references_are_qualified
+  def test_schema_named_like_an_rtl_class_keeps_its_name_and_the_generated_code_does_not_qualify_rtl_names
     models, api, = generate(fixture_spec("collisions31.json"))
     assert_has models, "  TStrings = class(TObject)"
     assert_has models, "  TStream = class(TObject)"
-    assert_has models, "FTags: OpenApi.Types.TStringArray;"
-    assert_has models, "TStringsList = class(Contnrs.TObjectList)"
-    assert_has api, "SysUtils.IntToStr(Id)"
+    assert_has models, "FTags: TArray<string>;"
+    assert_has models, "FPeers: TObjectList<TStrings>;"
+    assert_has api, "OpenApi.Types.Int64ToText(Id)"
+    # unit names differ between Delphi (System.SysUtils) and FPC (SysUtils): never written qualified
+    refute_match(/\b(System\.)?(SysUtils|Classes|Contnrs|Generics\.Collections)\.(?!Collections,)\w/, models + api)
+  end
+
+  def test_schemas_named_like_the_rtl_types_the_generated_code_uses_get_another_name
+    models, = generate(fixture_spec("collisions31.json"))
+    assert_has models, "  TObjectList2 = class(TObject)"
+    assert_has models, "  TBytes2 = class(TObject)"
+    assert_has models, "FPeers: TObjectList<TObjectList2>;"
   end
 
   def test_members_cannot_hide_unit_qualifiers_or_helpers
     scope = OpenApiPascal::Naming::Scope.new(members: true, type_prefix: "T")
-    assert_equal "Classes_", scope.claim("Classes")
-    assert_equal "ApiJoinValues_", scope.claim("ApiJoinValues")
+    assert_equal "OpenApi_", scope.claim("OpenApi")
+    assert_equal "TBytes_", scope.claim("TBytes")
+    assert_equal "SetLength_", scope.claim("SetLength")
+    assert_equal "Length_", scope.claim("Length")
     assert_equal "TStrings_", scope.claim("TStrings")
     assert_equal "Tag", scope.claim("Tag")
+    # the RTL units are no longer written in generated code, so their names are free
     assert_equal "IntToStr", scope.claim("IntToStr")
+    assert_equal "Classes", scope.claim("Classes")
+    assert_equal "SysUtils", scope.claim("SysUtils")
   end
 
   def test_method_parameters_cannot_hide_unit_qualifiers_or_helpers
     models, api, = generate(fixture_spec("shadow31.json"))
     assert_has models, "TThing"
-    %w[Openapi_ SysUtils_ Classes_ Contnrs_ ApiJoinValues_ ApiBoolToText_ ApiDoubleToText_
-       IsKnownMember_ JsonToInt64Array_].each { |name| assert_has api, name }
+    %w[Openapi_ TBytes_ Length_ SetLength_ TArray_ TObjectList_ Low_ High_ Succ_ TDateTime_ TDate_ TThing_]
+      .each { |name| assert_has api, "#{name}: " }
+    assert_has api, "const Classes: string"
     scope = OpenApiPascal::Naming::Scope.new(taken: %w[Result], reserved: true)
     assert_equal "OpenApi_", scope.claim("OpenApi")
     assert_equal "Tag", scope.claim("Tag")

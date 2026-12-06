@@ -1,6 +1,4 @@
-<% if c.doc -%>
-  // <%= c.doc %>
-<% end -%>
+<%= doc_block(2, c.doc) -%>
   <%= c.name %> = class(<%= c.parent ? c.parent.name : "TObject" %>)
 <% if c.declares_additional? -%>
   protected
@@ -11,12 +9,21 @@
 <% c.props.each do |p| -%>
     <%= p.field %>: <%= p.type.pascal %>;
     <%= p.has_field %>: Boolean;
+<% if p.type.textual? -%>
+    <%= p.raw_field %>: string;
+<% end -%>
+<% if p.date? -%>
+    <%= p.valid_field %>: Boolean;
+<% end -%>
 <% if p.nullable? -%>
     <%= p.null_field %>: Boolean;
 <% end -%>
 <% end -%>
 <% c.props.each do |p| -%>
     procedure <%= p.setter %>(<%= value_param(p) %>);
+<% if p.type.textual? -%>
+    procedure <%= p.raw_setter %>(const AValue: string);
+<% end -%>
 <% if p.nullable? -%>
     procedure <%= p.null_setter %>(AValue: Boolean);
 <% end -%>
@@ -32,17 +39,25 @@
     class function FromJson(ANode: <%= Q::NODE %>): <%= c.name %><%= c.parent ? "; reintroduce" : "" %>;
     function ToJson: <%= Q::NODE %><%= c.parent ? "; override" : (c.dispatching? ? "; virtual" : "") %>;
 <% c.props.each do |p| -%>
-<% if p.doc -%>
-    // <%= p.doc %>
-<% end -%>
+<%= doc_block(4, p.doc) -%>
     property <%= p.name %>: <%= p.type.pascal %> read <%= p.field %> write <%= p.setter %>;
+<%= doc_block(4, "True when #{p.name} was read or set; only then is it written.") -%>
     property <%= p.has_name %>: Boolean read <%= p.has_field %> write <%= p.has_field %>;
+<% if p.type.textual? -%>
+<%= doc_block(4, raw_doc(p)) -%>
+    property <%= p.raw_name %>: string read <%= p.raw_field %> write <%= p.raw_setter %>;
+<% end -%>
+<% if p.date? -%>
+<%= doc_block(4, "True when #{p.raw_name} holds a valid ISO 8601 #{p.type.kind == :date ? 'date' : 'date-time'}; #{p.name} is 0 otherwise.") -%>
+    property <%= p.valid_name %>: Boolean read <%= p.valid_field %>;
+<% end -%>
 <% if p.nullable? -%>
+<%= doc_block(4, "True when the JSON value of #{p.name} is null.") -%>
     property <%= p.null_name %>: Boolean read <%= p.null_field %> write <%= p.null_setter %>;
 <% end -%>
 <% end -%>
 <% if c.declares_additional? -%>
-    // Members the schema does not list; created on first read.
+<%= doc_block(4, "Members the schema does not list; created on first read.") -%>
     property AdditionalProperties: <%= Q::NODE %> read GetAdditionalProperties;
 <% end -%>
   end;

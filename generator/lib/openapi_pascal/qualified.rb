@@ -3,39 +3,57 @@
 require "set"
 
 module OpenApiPascal
-  # Unit-qualified names of every RTL and runtime identifier the generated code
-  # uses. A generated class named after one of them (TStrings, TList, ...) or a
-  # property named IntToStr must never change what a reference means, so the
-  # generated code never relies on the unqualified name. FPC and Delphi both
-  # accept Unit.Identifier (also for dotted unit names).
+  # Names the generated code refers to, and the names that must therefore stay out
+  # of the way of generated identifiers.
+  #
+  # Runtime identifiers (OpenApi.Json.TJsonNode, OpenApi.Client.EncodePathSegment, ...) are always
+  # written with their unit name: those names are the same on Delphi and Free Pascal. RTL
+  # identifiers are not qualified, because the unit names differ between the compilers
+  # (System.SysUtils on Delphi, SysUtils on FPC). The few the generated code uses unqualified
+  # (RTL_NAMES) are reserved instead: no generated type, member, parameter or constant takes one of them.
   module Q
     NODE = "OpenApi.Json.TJsonNode"
-    STRING_ARRAY = "OpenApi.Types.TStringArray"
-    OBJECT_LIST = "Contnrs.TObjectList"
-    BYTES = "SysUtils.TBytes"
-    INT64_ARRAY = "OpenApi.Types.TInt64Array"
-    DOUBLE_ARRAY = "OpenApi.Types.TDoubleArray"
-    BOOLEAN_ARRAY = "OpenApi.Types.TBooleanArray"
     HEADERS = "OpenApi.Http.THttpHeaders"
     RESPONSE = "OpenApi.Http.THttpResponse"
     CLIENT = "OpenApi.Client.TApiClientBase"
     QUERY = "OpenApi.Client.TQueryBuilder"
     ENCODE_SEGMENT = "OpenApi.Client.EncodePathSegment"
-    INT_TO_STR = "SysUtils.IntToStr"
-    DOUBLE_TO_TEXT = "OpenApi.Types.FormatDoubleInvariant"
+    TYPES = "OpenApi.Types"
+    IS_KNOWN_MEMBER = "OpenApi.Json.IsKnownMember"
 
-    # First identifiers of the qualified names above. A class member with one of
-    # these names would hide the unit inside the class's own methods.
-    UNITS = %w[SysUtils Classes Contnrs OpenApi].freeze
-
-    # Helper routines the generated units define themselves and call unqualified.
-    HELPERS = %w[
-      IsKnownMember JsonToInt64Array Int64ArrayToJson
-      JsonToDoubleArray DoubleArrayToJson JsonToBooleanArray BooleanArrayToJson
-      ApiBoolToText ApiDoubleToText ApiJoinValues
+    # RTL types and routines that generated declarations and bodies use unqualified.
+    RTL_NAMES = %w[
+      TObject TObjectList TArray TBytes TDateTime TDate
+      Low High Succ Length SetLength Trunc WideChar EArgumentException
     ].freeze
 
-    MEMBER_RESERVED = (UNITS + HELPERS).map(&:downcase).to_set.freeze
+    # The runtime namespace the generated code is written for: "OpenApi" is what the templates
+    # say, and the generator rewrites it to the namespace asked for (see Generator).
+    DEFAULT_NAMESPACE = "OpenApi"
+
+    # Process-wide state, set by Generator#generate for the length of one run and reset after it:
+    # a generator is not safe to run on two threads at once with different namespaces.
+    @namespace = DEFAULT_NAMESPACE
+
+    class << self
+      attr_reader :namespace
+
+      def namespace=(value)
+        @namespace = value.to_s
+        @member_reserved = nil
+      end
+
+      # First identifier of the runtime unit names. A class member with this name would hide
+      # the unit inside the class's own methods.
+      def units
+        [namespace.split(".").first]
+      end
+
+      def member_reserved?(name)
+        @member_reserved ||= (units + RTL_NAMES).map(&:downcase).to_set
+        @member_reserved.include?(name.downcase)
+      end
+    end
 
     module_function
 

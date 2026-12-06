@@ -7,36 +7,32 @@ module OpenApiPascal
   class Generator
     attr_reader :notes, :skipped_operations
 
-    def initialize(spec, unit_prefix:, class_prefix: "T", header_comment: nil)
-      unless unit_prefix.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)*\z/)
-        raise Error, "--unit-prefix must be a Pascal unit name such as Trackberry"
+    def initialize(spec, unit_prefix:, class_prefix: "T", header_comment: nil, runtime_namespace: Q::DEFAULT_NAMESPACE)
+      unless Runtime.valid_prefix?(unit_prefix)
+        raise Error, "--unit-prefix must be a Pascal unit name such as Trackberry " \
+                     "(no reserved words, and not starting with an RTL scope such as System or REST)"
+      end
+      if Runtime.clashes_with_runtime?(unit_prefix)
+        raise Error, "--unit-prefix #{unit_prefix} would clash with the runtime unit of the same name"
       end
       unless class_prefix.to_s.match?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
         raise Error, "--class-prefix must be a Pascal identifier"
       end
 
+      Runtime.check_namespace!(runtime_namespace)
+      @runtime_namespace = runtime_namespace
       @spec = spec
       @unit_prefix = unit_prefix
       @class_prefix = class_prefix
       @header_comment = header_comment
     end
 
-    # Returns { "Prefix.Models.pas" => source, "Prefix.Api.pas" => source }.
+    # Returns { "Prefix.Models.pas" => source, "Prefix.Api.<Tag>.pas" => source, ... }: one unit per tag, in tag order.
     def generate
-      schemas = SchemaBuilder.new(@spec, class_prefix: @class_prefix)
-      schemas.build
-      operations = OperationBuilder.new(@spec, schemas, unit_prefix: @unit_prefix).build
-      version_const = schemas.globals.claim("#{Naming.pascal(@unit_prefix)}ApiVersion")
-      models_unit = "#{@unit_prefix}.Models"
-      api_unit = "#{@unit_prefix}.Api"
-      @notes = schemas.notes
-      @skipped_operations = operations.skipped
-
-      models = ModelsEmitter.new(schemas, unit_name: models_unit, version_const: version_const,
-                                          api_version: @spec.info["version"].to_s, header: header).render
-      api = ApiEmitter.new(operations.apis, operations.skipped, unit_name: api_unit, models_unit: models_unit,
-                                                                header: header).render
-      { "#{models_unit}.pas" => models, "#{api_unit}.pas" => api }
+      Q.namespace = @runtime_namespace
+      generate_units.transform_values { |source| Runtime.rename_references(source, @runtime_namespace) }
+    ensure
+      Q.namespace = Q::DEFAULT_NAMESPACE
     end
 
     def write(output_dir)
@@ -48,12 +44,65 @@ module OpenApiPascal
 
     private
 
+    def generate_units
+      # A first pass finds the enumerations; the second names them first, in an order of their own.
+      first = SchemaBuilder.new(@spec, class_prefix: @class_prefix)
+      first.build
+      OperationBuilder.new(@spec, first, unit_prefix: @unit_prefix).build
+      schemas = SchemaBuilder.new(@spec, class_prefix: @class_prefix, enum_plan: first.enum_plan)
+      schemas.build
+      operations = OperationBuilder.new(@spec, schemas, unit_prefix: @unit_prefix).build
+      version_const = schemas.globals.claim("#{Naming.pascal(@unit_prefix)}ApiVersion")
+      models_unit = "#{@unit_prefix}.Models"
+      api_unit = "#{@unit_prefix}.Api"
+      @notes = schemas.notes
+      @skipped_operations = operations.skipped
+
+      models = ModelsEmitter.new(schemas, unit_name: models_unit, version_const: version_const,
+                                          api_version: @spec.info["version"].to_s, header: header).render
+      files = { "#{models_unit}.pas" => models }
+      symbols = model_symbols(schemas)
+      api_unit_names(operations.apis, api_unit).each do |api, unit_name|
+        skipped = operations.skipped.select { |op| op.tag == api.tag }
+        files["#{unit_name}.pas"] = ApiEmitter.new([api], skipped, unit_name: unit_name, models_unit: models_unit,
+                                                                  header: header, model_symbols: symbols).render
+      end
+      files
+    end
+
+    # [[ApiDef, unit name], ...]: <Prefix>.Api.<Tag>, the tag in PascalCase (unique ignoring case, a
+    # trailing underscore when it is a reserved word).
+    # A tag that has no mapped operation gets no unit.
+    def api_unit_names(apis, api_unit)
+      used = Set.new
+      apis.map do |api|
+        base = Naming.pascal(api.tag)
+        # a reserved word is no unit name segment (Label, Type, Set, ...): Label_ like other identifiers
+        base += "_" if Naming.keyword?(base)
+        name = base
+        n = 2
+        while used.include?(name.downcase)
+          name = "#{base}#{n}"
+          n += 1
+        end
+        used << name.downcase
+        [api, "#{api_unit}.#{name}"]
+      end
+    end
+
+    # What the models unit declares at unit level: types and functions.
+    def model_symbols(schemas)
+      schemas.classes.map(&:name) + schemas.enums.flat_map { |e| [e.name, e.to_text, e.from_text] } +
+        schemas.lists.values.flat_map { |l| [l.from_name, l.to_name] }
+    end
+
     def header
       info = @spec.info
-      lines = ["Generated by openapi-pascal from \"#{info['title']}\" #{info['version']}. Do not edit:",
+      lines = ["Generated by openapi-pascal from \"#{Pascal.comment_line(info['title'])}\" " \
+               "#{Pascal.comment_line(info['version'])}. Do not edit:",
                "changes are lost when the code is regenerated."]
       lines.concat(@header_comment.to_s.lines.map(&:strip).reject(&:empty?)) if @header_comment
-      lines.map { |l| "// #{l.unicode_normalize(:nfkd).encode('ASCII', undef: :replace, replace: '')}\n" }.join
+      lines.map { |l| "// #{Pascal.comment_line(l)}\n" }.join
     end
   end
 end

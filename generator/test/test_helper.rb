@@ -25,12 +25,14 @@ module TestHelper
     OpenApiPascal::Spec.load_file(File.join(FIXTURES, name))
   end
 
-  # Generates both units for a spec and returns [models, api, generator].
+  # Generates the units for a spec and returns [models, api (all tag units joined), generator].
   def generate(spec, unit_prefix: "Demo", **options)
     spec = OpenApiPascal::Spec.new(spec) if spec.is_a?(Hash)
     gen = OpenApiPascal::Generator.new(spec, unit_prefix: unit_prefix, **options)
     files = gen.generate
-    [files.fetch("#{unit_prefix}.Models.pas"), files.fetch("#{unit_prefix}.Api.pas"), gen]
+    # the API text is every tag unit, in file name order (most tests look for a declaration, not a unit)
+    api = files.reject { |name, _| name == "#{unit_prefix}.Models.pas" }.sort.map(&:last).join("\n")
+    [files.fetch("#{unit_prefix}.Models.pas"), api, gen]
   end
 
   # A minimal 3.1 document with the given component schemas.
@@ -46,6 +48,8 @@ module TestHelper
   end
 
   def method_impl(source, header)
-    source[/^#{Regexp.escape(header)}.*?^end;/m] or flunk("no implementation of #{header}")
+    # the implementation, not an interface declaration of the same name: it is followed by var/begin
+    source[/^#{Regexp.escape(header)}[^\n]*\n(?: {2,}[^\n]*\n)*(?:var|begin|const)\n.*?^end;/m] or
+      flunk("no implementation of #{header}")
   end
 end

@@ -32,7 +32,7 @@ class GeneratorTest < Minitest::Test
   def test_unit_prefix_names_the_units_and_version_constant
     models, api, = generate(fixture_spec("mini30.yaml"), unit_prefix: "Acme.Shop")
     assert_has models, "unit Acme.Shop.Models;"
-    assert_has api, "unit Acme.Shop.Api;"
+    assert_has api, "unit Acme.Shop.Api.Pets;"
     assert_has models, "AcmeShopApiVersion = '1.2.3';"
     assert_has api, "TAcmeShopPetsApi = class"
   end
@@ -48,7 +48,7 @@ class GeneratorTest < Minitest::Test
     } })
     models, = generate(spec)
     assert_operator models.lines.map(&:length).max, :<, 300
-    assert_equal "a" * 3000, models[/^  HolderKindA\w* = (.*?);\n/m, 1].scan(/'(a+)'/).join
+    assert_equal "a" * 3000, models[/^  HolderKindTexts: array\[THolderKind\] of string = \((.*?)\);\n/m, 1].scan(/'(a+)'/).join
   end
 
   def test_unicode_enum_values_stay_ascii
@@ -92,7 +92,7 @@ class GeneratorTest < Minitest::Test
         out: out, err: err
       )
       assert_equal 0, status, err.string
-      assert_equal %w[Demo.Api.pas Demo.Models.pas], Dir.children(File.join(dir, "gen")).sort
+      assert_equal %w[Demo.Api.ErpSandbox.pas Demo.Api.Pets.pas Demo.Models.pas], Dir.children(File.join(dir, "gen")).sort
       assert_match(/skipped PUT \/pets\/\{pet_id\}\/photo/, err.string)
     end
   end
@@ -128,7 +128,10 @@ class GeneratorTest < Minitest::Test
   def test_generated_code_avoids_forbidden_constructs
     models, api, = generate(fixture_spec("unions31.json"))
     [models, api].each do |source|
-      refute_match(/System\.|\bgeneric\b|\bspecialize\b|\bprocedure\(|\breference to\b|\bhelper for\b|\[weak\]/, source)
+      # the only System.* names are the scoped RTL units of the uses clause
+      code = source.sub(/^uses\n.*?;\n/m, "")
+      refute_match(/System\.|\bgeneric\b|\bspecialize\b|\bprocedure\(|\breference to\b|\bhelper for\b|\[weak\]/, code)
+      refute_match(/\bfunction\(|\bvar \w+ :=|\[[A-Za-z]+\]\s*$/, code)
     end
   end
 end

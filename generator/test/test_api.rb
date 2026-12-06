@@ -10,8 +10,11 @@ class ApiTest < Minitest::Test
   end
 
   def test_unit_uses_runtime_units_and_models
-    assert_has @api, "unit Demo.Api;"
-    assert_has @api, "uses\n  SysUtils, Classes, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, Demo.Models;"
+    assert_has @api, "unit Demo.Api.Pets;"
+    assert_has @api, "unit Demo.Api.ErpSandbox;"
+    uses = @api[/^unit Demo\.Api\.Pets;.*?^uses\n(.*?);/m, 1].strip
+    assert_equal "{$IFDEF FPC}\n  SysUtils,\n{$ELSE}\n  System.SysUtils,\n{$ENDIF}\n  " \
+                 "OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, Demo.Models", uses
   end
 
   def test_one_api_class_per_first_tag
@@ -35,7 +38,7 @@ class ApiTest < Minitest::Test
   def test_integer_path_parameter_is_int64
     assert_has @api, "procedure DeletePet(PetId: Int64);"
     impl = method_impl(@api, "procedure TDemoPetsApi.DeletePet")
-    assert_has impl, "OpenApi.Client.EncodePathSegment(SysUtils.IntToStr(PetId))"
+    assert_has impl, "OpenApi.Client.EncodePathSegment(OpenApi.Types.Int64ToText(PetId))"
   end
 
   def test_no_content_response_is_a_procedure
@@ -47,8 +50,8 @@ class ApiTest < Minitest::Test
     decl = params_decl(@api, "TListPetsParams")
     assert_has decl, "property Limit: Int64 read FLimit write SetLimit;"
     assert_has decl, "property HasLimit: Boolean"
-    assert_has decl, "property Status: string read"
-    assert_has decl, "property Tag: OpenApi.Types.TStringArray read FTag write SetTag;"
+    assert_has decl, "property Status: TPetStatus read"
+    assert_has decl, "property Tag: TArray<string> read FTag write SetTag;"
     assert_has decl, "property OnlyMine: Boolean read"
     assert_has decl, "property MinWeight: Double read"
     assert_has @api, "function ListPets(Params: TListPetsParams = nil): TListPetsResponse;"
@@ -57,11 +60,12 @@ class ApiTest < Minitest::Test
   def test_query_values_are_added_with_the_right_builder_call
     impl = method_impl(@api, "function TDemoPetsApi.ListPets")
     assert_has impl, "LQuery.AddInt64('limit', Params.Limit);"
-    assert_has impl, "LQuery.Add('status', Params.Status);"
-    assert_has impl, "LQuery.Add('tag', ApiJoinValues(Params.Tag, ','));" # form, explode false
+    assert_has impl, "LQuery.Add('status', PetStatusToText(Params.Status));"
+    assert_has impl, "LQuery.Add('tag', OpenApi.Types.JoinValues(Params.Tag, ','));" # form, explode false
     assert_has impl, "LQuery.AddArray('colour', Params.Colour);" # form, exploded by default
     assert_has impl, "LQuery.AddBoolean('only_mine', Params.OnlyMine);"
-    assert_has impl, "LPath := LPath + string(LQuery.ToString);"
+    assert_has impl, "LQuery.Add('min_weight', OpenApi.Types.DoubleToText(Params.MinWeight));"
+    assert_has impl, "LPath := LPath + LQuery.ToQueryString;"
   end
 
   def test_header_params_go_into_extra_headers
@@ -93,7 +97,7 @@ class ApiTest < Minitest::Test
   end
 
   def test_binary_response_returns_bytes
-    assert_has @api, "function DownloadPhoto(const PetId: string): SysUtils.TBytes;"
+    assert_has @api, "function DownloadPhoto(const PetId: string): TBytes;"
     impl = method_impl(@api, "function TDemoPetsApi.DownloadPhoto")
     assert_has impl, "Result := LResp.Body;"
     assert_has impl, "LResp.Free;"
@@ -130,9 +134,11 @@ class ApiTest < Minitest::Test
     assert_has @api, "function ResetSandbox: string;"
   end
 
-  def test_multipart_operations_are_skipped_and_listed_at_the_top
-    top = @api.lines.first(8).join
-    assert_has top, "PUT /pets/{pet_id}/photo (upload_photo): request body multipart/form-data is not supported"
+  def test_multipart_operations_are_skipped_and_listed_in_the_unit_of_their_tag
+    # the header comment of the unit of the operation's tag, just above its unit line
+    top = @api[/(?:^\/\/.*\n)+\{\$IFDEF FPC\}.*\nunit Demo\.Api\.Pets;/]
+    refute_nil top
+    assert_has top, "PUT /pets/(pet_id)/photo (upload_photo): request body multipart/form-data is not supported"
     refute_has class_decl_plain(@api, "TDemoPetsApi"), "UploadPhoto"
     assert_equal ["upload_photo"], @gen.skipped_operations.map(&:id)
   end
@@ -195,10 +201,11 @@ class ApiTest < Minitest::Test
       "components" => { "schemas" => {} }
     }
     _, api, = generate(spec)
-    assert_has api, "procedure GetX(const A: string; B: Int64; const Since: string; const IdempotencyKey: string);"
+    assert_has api, "procedure GetX(const A: string; B: Int64; Since: TDate; const IdempotencyKey: string);"
     impl = method_impl(api, "procedure TDemoXApi.GetX")
-    assert_has impl, "'/x/' + OpenApi.Client.EncodePathSegment(A) + '/' + OpenApi.Client.EncodePathSegment(SysUtils.IntToStr(B))"
-    assert_has impl, "LQuery.Add('since', Since);"
+    assert_has impl, "'/x/' + OpenApi.Client.EncodePathSegment(A) + '/' + " \
+                     "OpenApi.Client.EncodePathSegment(OpenApi.Types.Int64ToText(B))"
+    assert_has impl, "LQuery.Add('since', OpenApi.Types.FormatIsoDate(Since));"
     assert_has impl, "LExtra.SetValue('Idempotency-Key', IdempotencyKey);"
   end
 
@@ -215,6 +222,86 @@ class ApiTest < Minitest::Test
     _, api, = generate(spec)
     assert_operator api.lines.map(&:length).max, :<, 130
     assert_has api, "procedure LongOne(const ParamNumber1: string;\n      const ParamNumber2: string;"
+  end
+
+  def test_enum_and_date_time_parameters_are_typed
+    spec = doc_with({}, paths: { "/x/{kind}" => { "get" => { "operationId" => "get_x", "tags" => ["X"],
+      "parameters" => [
+        { "name" => "kind", "in" => "path", "required" => true, "schema" => { "type" => "string", "enum" => %w[a b] } },
+        { "name" => "since", "in" => "query", "required" => true, "schema" => { "type" => "string", "format" => "date-time" } },
+        { "name" => "mode", "in" => "query", "schema" => { "type" => "string", "enum" => %w[fast slow] } },
+        { "name" => "until", "in" => "query", "schema" => { "type" => "string", "format" => "date-time" } }
+      ],
+      "responses" => { "204" => { "description" => "none" } } } } })
+    models, api, = generate(spec)
+    assert_has models, "TGetXKind = (gxkUnknown, gxkA, gxkB);"
+    assert_has api, "procedure GetX(Kind: TGetXKind; Since: TDateTime; Params: TGetXParams = nil);"
+    impl = method_impl(api, "procedure TDemoXApi.GetX")
+    assert_has impl, "OpenApi.Client.EncodePathSegment(GetXKindToText(Kind))"
+    assert_has impl, "if Kind = gxkUnknown then\n    raise EArgumentException.Create(OpenApi.Types.ErrorText('Kind must not be gxkUnknown'));"
+    assert_has impl, "if Params.Mode <> gxmUnknown then"
+    assert_has impl, "LQuery.Add('since', OpenApi.Types.FormatIso8601(Since));"
+    assert_has impl, "LQuery.Add('until', OpenApi.Types.FormatIso8601(Params.Until_));"
+    assert_has impl, "LQuery.Add('mode', GetXModeToText(Params.Mode));"
+    decl = params_decl(api, "TGetXParams")
+    assert_has decl, "property Mode: TGetXMode read FMode write SetMode;"
+    assert_has decl, "property Until_: TDateTime read FUntil_ write SetUntil_;"
+  end
+
+  def test_list_bodies_and_results_use_object_lists
+    spec = doc_with({ "Pet" => { "type" => "object", "properties" => { "a" => { "type" => "string" } } } },
+                    paths: { "/pets" => { "put" => { "operationId" => "put_pets", "tags" => ["P"],
+      "requestBody" => { "content" => { "application/json" => { "schema" => { "type" => "array",
+        "items" => { "$ref" => "#/components/schemas/Pet" } } } } },
+      "responses" => { "200" => { "description" => "ok", "content" => { "application/json" => { "schema" => {
+        "type" => "array", "items" => { "$ref" => "#/components/schemas/Pet" } } } } } } } } })
+    _, api, = generate(spec)
+    assert_has api, "function PutPets(Body: TObjectList<TPet> = nil): TObjectList<TPet>;"
+    impl = method_impl(api, "function TDemoPApi.PutPets")
+    assert_has impl, "LBody := PetListToJson(Body);"
+    assert_has impl, "Result := PetListFromJson(LJson);"
+    assert_has api, "  System.Generics.Collections,"
+  end
+
+  def test_one_unit_per_tag_untagged_operations_in_default_and_only_the_units_needed
+    ok = { "204" => { "description" => "none" } }
+    spec = doc_with({ "Pet" => { "type" => "object", "properties" => { "a" => { "type" => "string" } } } },
+                    paths: { "/a" => { "get" => { "operationId" => "get_a", "tags" => ["pets"], "responses" => ok } },
+                             "/b" => { "get" => { "operationId" => "get_b", "tags" => ["Pets"], "responses" => ok } },
+                             "/c" => { "get" => { "operationId" => "get_c", "responses" => ok } },
+                             "/e" => { "get" => { "operationId" => "get_e", "tags" => ["Label"], "responses" => ok } },
+                             "/d" => { "get" => { "operationId" => "get_d", "tags" => ["Zoo"], "responses" => {
+                               "200" => { "description" => "ok", "content" => { "application/json" => { "schema" => {
+                                 "$ref" => "#/components/schemas/Pet" } } } } } } } })
+    files = OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Demo").generate
+    assert_equal %w[Demo.Api.Default.pas Demo.Api.Label_.pas Demo.Api.Pets.pas Demo.Api.Pets2.pas Demo.Api.Zoo.pas Demo.Models.pas], files.keys.sort
+    assert_equal files.keys, OpenApiPascal::Generator.new(OpenApiPascal::Spec.new(spec), unit_prefix: "Demo").generate.keys
+    refute_match(/Demo\.Models/, files["Demo.Api.Default.pas"])
+    assert_match(/Demo\.Models/, files["Demo.Api.Zoo.pas"])
+    assert_match(/^unit Demo\.Api\.Pets2;/, files["Demo.Api.Pets2.pas"])
+  end
+
+  def test_methods_carry_xmldoc_with_parameters
+    models, api, = generate(fixture_spec("mini30.yaml"))
+    assert_has api, "    /// <summary>List the pets.</summary>\n    /// <param name=\"Params\">Optional parameters; nil for none.</param>\n    function ListPets("
+    assert_has api, "    /// <summary>GET /pets/{pet_id}</summary>\n    function GetPet("
+    assert models.ascii_only? && api.ascii_only?
+  end
+
+  def test_descriptions_become_xmldoc_summaries_escaped_and_ascii
+    spec = doc_with({ "Pet" => { "type" => "object", "description" => "A pet & its <owner>. Caf\u00e9 {x} (*y*)",
+                                  "properties" => { "a" => { "type" => "string", "description" => "Name: \"a\" > b." } } } },
+                    paths: { "/p/{id}" => { "get" => { "operationId" => "get_p", "tags" => ["P"], "summary" => "Gets <p>",
+      "description" => "Longer text & more.",
+      "parameters" => [{ "name" => "id", "in" => "path", "required" => true, "description" => "The id & more",
+                         "schema" => { "type" => "string" } }],
+      "responses" => { "204" => { "description" => "none" } } } } })
+    models, api, = generate(spec)
+    assert_has models, "  /// <summary>A pet &amp; its &lt;owner&gt;. Cafe {x} (*y*)</summary>\n  TPet = class(TObject)"
+    assert_has models, "    /// <summary>Name: \"a\" &gt; b.</summary>\n    property A: string"
+    assert_has api, "    /// <summary>Gets &lt;p&gt;</summary>\n    /// <remarks>Longer text &amp; more.</remarks>\n" \
+                    "    /// <param name=\"Id\">The id &amp; more</param>\n    procedure GetP("
+    assert models.ascii_only? && api.ascii_only?
   end
 
   private

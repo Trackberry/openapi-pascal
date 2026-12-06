@@ -1,7 +1,7 @@
 {$IFDEF FPC}{$MODE DELPHIUNICODE}{$H+}{$ENDIF}
 program RuntimeTests;
 
-{$APPTYPE CONSOLE}
+{$IFNDEF FPC}{$APPTYPE CONSOLE}{$ENDIF}
 
 uses
   SysUtils,

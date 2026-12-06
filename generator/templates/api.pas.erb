@@ -12,9 +12,7 @@ unit <%= unit_name %>;
 
 interface
 
-uses
-  SysUtils, Classes, OpenApi.Json, OpenApi.Types, OpenApi.Http, OpenApi.Client, <%= models_unit %>;
-
+<%= uses_clause -%>
 <% unless params_defs.empty? && apis.empty? -%>
 type
 <% end -%>
@@ -27,32 +25,6 @@ type
 
 <% end -%>
 implementation
-
-function ApiBoolToText(AValue: Boolean): string;
-begin
-  if AValue then
-    Result := 'true'
-  else
-    Result := 'false';
-end;
-
-function ApiDoubleToText(AValue: Double): string;
-begin
-  Result := <%= Q::DOUBLE_TO_TEXT %>(AValue);
-end;
-
-function ApiJoinValues(const AValues: <%= Q::STRING_ARRAY %>; const ASeparator: string): string;
-var
-  I: Integer;
-begin
-  Result := '';
-  for I := Low(AValues) to High(AValues) do
-  begin
-    if I > Low(AValues) then
-      Result := Result + ASeparator;
-    Result := Result + AValues[I];
-  end;
-end;
 
 <% params_defs.each do |d| -%>
 <%= Templates.render("params_impl.pas", self, d: d) -%>

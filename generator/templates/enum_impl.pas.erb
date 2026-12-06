@@ -1,0 +1,17 @@
+function <%= e.to_text %>(AValue: <%= e.name %>): string;
+begin
+  Result := <%= e.texts %>[AValue];
+end;
+
+function <%= e.from_text %>(const AText: string): <%= e.name %>;
+var
+  LValue: <%= e.name %>;
+begin
+  Result := <%= e.unknown %>;
+  for LValue := Succ(Low(<%= e.name %>)) to High(<%= e.name %>) do
+    if <%= e.texts %>[LValue] = AText then
+    begin
+      Result := LValue;
+      Exit;
+    end;
+end;

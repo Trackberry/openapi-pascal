@@ -9,9 +9,9 @@ implementation
 
 uses
 {$IFDEF FPC}{$IFNDEF MSWINDOWS}
-  OpenApi.Http.FpHttp,
+  OpenApi.Http.FpHttp, OpenApi.Hash,
 {$ENDIF}{$ENDIF}
-  SysUtils, Classes, OpenApi.Json, OpenApi.Hash, OpenApi.Http, TestHarness;
+  SysUtils, OpenApi.Types, Classes, OpenApi.Json, OpenApi.Http, TestHarness;
 
 procedure TestHeaders;
 var
@@ -74,7 +74,7 @@ begin
   H := THttpHeaders.Create;
   try
     for I := 0 to 49 do
-      H.Add('X-' + IntToStr(I), IntToStr(I * 2));
+      H.Add('X-' + Int64ToText(I), Int64ToText(I * 2));
     CheckEqualInt(50, H.Count, 'count');
     H.Remove('X-10');
     H.Remove('x-20');
@@ -153,7 +153,7 @@ begin
   E := EHttpTransportError.CreateTransport('x', True);
   try
     Check(E.IsTimeout, 'timeout flag');
-    CheckEqualStr('x', E.Message, 'message');
+    CheckEqualStr('x', ErrorMessage(E), 'message');
   finally
     E.Free;
   end;
@@ -183,7 +183,7 @@ begin
     Req.Headers.Add('Accept', '*/*');
     T.Execute(Req, Resp);
     Check((Resp.StatusCode >= 200) and (Resp.StatusCode < 300),
-      'GET ' + Url + ' returned ' + IntToStr(Resp.StatusCode));
+      'GET ' + Url + ' returned ' + Int64ToText(Resp.StatusCode));
     Check(Resp.Headers.Count > 0, 'response headers parsed');
   finally
     Resp.Free;
@@ -250,7 +250,7 @@ begin
       on E: EHttpTransportError do
       begin
         Result := True;
-        Msg := E.Message;
+        Msg := ErrorMessage(E);
       end;
     end;
   finally
@@ -467,7 +467,7 @@ function HasHashedCerts(const Dir: string): Boolean;
 var
   SR: TSearchRec;
 begin
-  Result := FindFirst(Dir + '/*.0', faAnyFile, SR) = 0;
+  Result := FindFirst(AnsiString(Dir + '/*.0'), faAnyFile, SR) = 0;
   FindClose(SR);
 end;
 
@@ -510,7 +510,7 @@ begin
       T.Free;
     end;
     // a bundle with an unrelated CA only: the chain cannot be built, so it is rejected
-    Other := GetTempDir + 'openapi-pascal-unrelated-ca-' + NewUuidV4 + '.pem';
+    Other := string(GetTempDir) + 'openapi-pascal-unrelated-ca-' + NewUuidV4 + '.pem';
     Pem := AnsiString(
       '-----BEGIN CERTIFICATE-----' + #10 +
       'MIIBbjCCARSgAwIBAgIUdpHsLRUWEKbGsQSs3zwlew8jxiIwCgYIKoZIzj0EAwIw' + #10 +
@@ -522,7 +522,7 @@ begin
       'KoZIzj0EAwIDSAAwRQIgbGEm7/9tWRUjtPGDUx9nXTLRYuVghB8tOJxOgJjxcLIC' + #10 +
       'IQDW7ZaeHDTaJtFiu6suMmGH6yYurdGY82JvBgO9lofp4Q==' + #10 +
       '-----END CERTIFICATE-----' + #10);
-    FS := TFileStream.Create(Other, fmCreate);
+    FS := TFileStream.Create(AnsiString(Other), fmCreate);
     try
       FS.WriteBuffer(Pem[1], Length(Pem));
     finally

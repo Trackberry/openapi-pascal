@@ -16,7 +16,7 @@ class TrackberrySpecTest < Minitest::Test
 
   def test_both_units_are_produced
     assert_has @models, "unit Trackberry.Models;"
-    assert_has @api, "unit Trackberry.Api;"
+    assert_has @api, "unit Trackberry.Api.Shipments;"
     assert_has @models, "TrackberryApiVersion = '#{@spec.info['version']}';"
   end
 

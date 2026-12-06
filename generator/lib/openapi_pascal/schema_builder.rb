@@ -10,28 +10,41 @@ module OpenApiPascal
     TRIVIAL_KEYS = %w[description title example examples nullable discriminator default deprecated
                       readOnly writeOnly externalDocs x-enumDescriptions].freeze
 
-    # Names the generated units already use.
-    # Generated code qualifies every RTL and runtime identifier by unit (see Q),
-    # so only what is referenced unqualified is reserved: TObject, the unit
-    # names themselves and the helper routines each generated unit defines.
-    RESERVED_GLOBALS = (%w[TObject] + Q::UNITS + Q::HELPERS).freeze
-
+    # Names the generated units already use: the RTL identifiers the generated code refers to
+    # unqualified (see Q) and the unit qualifier of the runtime.
     attr_reader :classes, :lists, :enums, :notes, :globals, :class_prefix
 
-    def initialize(spec, class_prefix: "T", taken: [])
+    # +enum_plan+ (see #enum_plan) names the string enumerations before anything else is named, in
+    # an order that depends on the enumerations only, never on the order the schemas are visited.
+    def initialize(spec, class_prefix: "T", taken: [], enum_plan: nil)
       @spec = spec
       @class_prefix = class_prefix
-      @globals = Naming::Scope.new(taken: RESERVED_GLOBALS + taken)
+      @globals = Naming::Scope.new(taken: Q::RTL_NAMES + Q.units + taken)
       @classes = []
       @lists = {}
       @enums = []
-      @enum_done = {}
+      @enum_defs = {}
+      @enum_seen = {}
       @component_classes = {}
       @component_types = {}
       @unions = {}
       @notes = []
       @filled = 0
       @finalized = 0
+      (enum_plan || []).each { |values, ctx, doc| @enum_defs[values] = build_enum(ctx, values, doc) }
+    end
+
+    # [[values, type name stem, description], ...] of every string enumeration met so far, in the
+    # order the types are named. Enumerations are equal when their value lists are (descriptions
+    # and examples do not count). The stem is the shortest (then alphabetically first) of the names
+    # the enumeration was met under, the description the one found under that name, and the list
+    # is sorted by stem, so the names do not depend on which schema the traversal reached first.
+    def enum_plan
+      @enum_seen.map do |values, seen|
+        ctx, doc = seen.min_by { |c, _| [c.length, c] }
+        doc ||= seen.map(&:last).compact.min
+        [values, ctx, doc]
+      end.sort_by { |values, ctx, _| [ctx, values.join("\0")] }
     end
 
     def schemas
@@ -153,9 +166,7 @@ module OpenApiPascal
             note("#{ctx}: oneOf/anyOf union not mappable to classes, kept as TJsonNode")
             TypeRef.of(:json, reason: "union without usable discriminator")
           end
-        when :string
-          register_enum(s, ctx)
-          TypeRef.of(:string)
+        when :string then string_type(s, ctx)
         when :int64 then TypeRef.of(:int64)
         when :double then TypeRef.of(:double)
         when :boolean then TypeRef.of(:boolean)
@@ -191,13 +202,22 @@ module OpenApiPascal
       items = schema["items"]
       return TypeRef.of(:json, reason: "array without items") unless items.is_a?(Hash)
 
+      # Arrays of strings stay arrays of strings whatever the format: an inline enum or date-time
+      # item does not become a type of its own, so unknown values and exact text survive.
+      inline = analyze(items)
+      if inline.kind == :string
+        return TypeRef.of(:json, reason: "array with nullable scalar items") if inline.nullable
+
+        return TypeRef.of(:list_string)
+      end
+
       it = type_for(items, ctx)
       if it.nullable && it.scalar?
         return TypeRef.of(:json, reason: "array with nullable scalar items")
       end
 
       case it.kind
-      when :string then TypeRef.of(:list_string)
+      when :string, :enum, :datetime, :date then TypeRef.of(:list_string)
       when :int64 then TypeRef.of(:list_int64)
       when :double then TypeRef.of(:list_double)
       when :boolean then TypeRef.of(:list_boolean)
@@ -207,7 +227,10 @@ module OpenApiPascal
     end
 
     def list_for(klass)
-      @lists[klass.name] ||= ListDef.new(@globals.claim("#{@class_prefix}#{klass.base}List"), klass)
+      @lists[klass.name] ||= begin
+        base = "#{klass.base}List"
+        ListDef.new(base, klass, @globals.claim("#{base}FromJson"), @globals.claim("#{base}ToJson"))
+      end
     end
 
     def json_reason(s)
@@ -229,14 +252,76 @@ module OpenApiPascal
       strings.all? { |v| v.is_a?(String) } && !strings.empty? ? strings : nil
     end
 
+    # string: an enumerated type, a date or date-time, or plain text.
+    def string_type(s, ctx)
+      enum = register_enum(s, ctx)
+      return TypeRef.of(:enum, enum: enum) if enum
+
+      case s["format"]
+      when "date-time" then TypeRef.of(:datetime)
+      when "date" then TypeRef.of(:date)
+      else TypeRef.of(:string)
+      end
+    end
+
+    # The EnumDef of a string enum schema (one per distinct schema), or nil when +s+ is no string enum.
     def register_enum(s, ctx)
       values = string_enum(s)
-      return unless values && !@enum_done[ctx]
+      return nil unless values
 
-      @enum_done[ctx] = true
-      values.uniq.each do |value|
-        @enums << [@globals.claim("#{ctx}#{Naming.pascal(value.empty? ? 'Empty' : value)}"), value]
+      # The same list of values (an allOf copies the properties of its members into every class that
+      # lists them) gives the same type, wherever it is found.
+      key = values.uniq
+      (@enum_seen[key] ||= []) << [ctx, Pascal.doc_text(s["description"])]
+      @enum_defs[key] ||= build_enum(ctx, key, Pascal.doc_text(s["description"]))
+    end
+
+    # TShipmentStatus = (ssUnknown, ssInTransit, ...): members are prefix + PascalCased value, the
+    # prefix is the initials of the type name (extended until every member name is free), and
+    # <prefix>Unknown comes first. The members are global identifiers (unscoped enumeration, the
+    # only form both Delphi 10 and FPC 3.2.2 compile alike), so each one is claimed in +globals+.
+    def build_enum(ctx, values, doc)
+      type_name = @globals.claim("#{@class_prefix}#{ctx}")
+      base = type_name.delete_prefix(@class_prefix)
+      names = enum_member_names(values)
+      prefix = enum_prefix(base, names)
+      members = values.zip(names).map { |value, name| [value, @globals.claim("#{prefix}#{name}")] }
+      unknown = @globals.claim("#{prefix}Unknown")
+      def_ = EnumDef.new(type_name, base, prefix, unknown, members,
+                         @globals.claim("#{base}ToText"), @globals.claim("#{base}FromText"),
+                         @globals.claim("#{base}Texts"), doc)
+      @enums << def_
+      def_
+    end
+
+    # PascalCased values, unique within the enumeration and distinct from "Unknown".
+    def enum_member_names(values)
+      used = Set.new(["unknown"])
+      values.map do |value|
+        base = Naming.pascal(value.empty? ? "Empty" : value)
+        name = base
+        n = 2
+        while used.include?(name.downcase)
+          name = "#{base}#{n}"
+          n += 1
+        end
+        used << name.downcase
+        name
       end
+    end
+
+    # Lowercase prefix of the member names: the first letters of each word of the type name
+    # (ShipmentStatus: ss), taking more letters per word until no member name is taken yet, so two
+    # enumerations whose names share initials still get names of their own.
+    def enum_prefix(base, names)
+      words = base.scan(/[A-Z][a-z0-9]*|[a-z0-9]+/)
+      words = [base] if words.empty?
+      longest = words.map(&:length).max
+      candidates = (1..longest).map { |k| words.map { |w| w[0, k] }.join.downcase }.uniq
+      candidates.reject! { |c| c.length < 2 }
+      candidates << base.downcase[0, 2] if candidates.empty?
+      all = names + ["Unknown"]
+      candidates.find { |c| all.none? { |m| @globals.taken?("#{c}#{m}") } } || candidates.last
     end
 
     # ---- classes ----------------------------------------------------------
@@ -244,14 +329,14 @@ module OpenApiPascal
     def create_component_class(name, raw)
       base = Naming.pascal(name)
       klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{base}"), base: base, schema: raw,
-                           kind: :object, props: [], doc: Pascal.comment_text(raw["description"]))
+                           kind: :object, props: [], doc: Pascal.doc_text(raw["description"]))
       @classes << klass
       @component_classes[name] = klass
     end
 
     def inline_class(schema, ctx)
       klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{ctx}"), base: ctx, schema: schema,
-                           kind: :object, props: [], doc: Pascal.comment_text(schema["description"]))
+                           kind: :object, props: [], doc: Pascal.doc_text(schema["description"]))
       @classes << klass
       klass
     end
@@ -307,7 +392,7 @@ module OpenApiPascal
     def description_of(schema)
       s = @spec.resolve(schema)
       d = schema.is_a?(Hash) && schema["description"] ? schema["description"] : (s.is_a?(Hash) ? s["description"] : nil)
-      Pascal.comment_text(d)
+      Pascal.doc_text(d)
     end
 
     # Pascal member names, assigned once parents are known.
@@ -317,8 +402,8 @@ module OpenApiPascal
       finalize_names(klass.parent) if klass.parent
       scope = klass.parent&.scope&.fork
       unless scope
-        scope = Naming::Scope.new(members: true, type_prefix: @class_prefix)
-        (@classes.map(&:name) + @lists.values.map(&:name)).each { |n| scope.reserve(n) }
+        scope = Naming::Scope.new(members: true, type_prefix: @class_prefix, shadow: @globals)
+        @classes.each { |c| scope.reserve(c.name) }
       end
       klass.scope = scope
       scope.reserve("#{klass.base}Members")
@@ -329,6 +414,15 @@ module OpenApiPascal
         p.has_field = scope.claim("FHas#{p.name}")
         p.setter = scope.claim("Set#{p.name}")
         p.has_name = scope.claim("Has#{p.name}")
+        if p.type.textual?
+          p.raw_name = scope.claim("#{p.name}Text")
+          p.raw_field = scope.claim("F#{p.name}Text")
+          p.raw_setter = scope.claim("Set#{p.name}Text")
+        end
+        if p.date?
+          p.valid_name = scope.claim("#{p.name}IsValid")
+          p.valid_field = scope.claim("F#{p.name}IsValid")
+        end
         next unless p.nullable?
 
         p.null_field = scope.claim("F#{p.name}IsNull")
@@ -565,7 +659,7 @@ module OpenApiPascal
 
       base = base_name ? Naming.pascal(base_name) : info.member_names.map { |n| Naming.pascal(n) }.join("Or")
       klass = ClassDef.new(name: @globals.claim("#{@class_prefix}#{base}"), base: base, schema: s, kind: :union,
-                           props: [], union: info, doc: Pascal.comment_text(s["description"]))
+                           props: [], union: info, doc: Pascal.doc_text(s["description"]))
       info.members = info.pairs.map { |value, n| [value, @component_classes[n]] }
       members.each { |c| c.parent = klass }
       @classes << klass

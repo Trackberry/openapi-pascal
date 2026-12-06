@@ -6,6 +6,15 @@ module OpenApiPascal
   # Identifier rules: PascalCase conversion, reserved words, TObject members and
   # case-insensitive collision handling (Pascal is case-insensitive).
   module Naming
+    # The words Pascal reserves outright (Delphi and FPC reject them as a unit name segment too).
+    KEYWORDS = %w[
+      and array as asm begin case class const constructor destructor dispinterface div do downto
+      else end except exports file finalization finally for function goto if implementation in
+      inherited initialization inline interface is label library mod nil not object of or out
+      packed procedure program property raise record repeat resourcestring set shl shr string
+      then threadvar to try type unit until uses var while with xor
+    ].to_set.freeze
+
     RESERVED_WORDS = %w[
       and array as asm begin case class const constructor destructor dispinterface div do downto
       else end except exports file finalization finally for function goto if implementation in
@@ -30,6 +39,10 @@ module OpenApiPascal
     ].map(&:downcase).to_set.freeze
 
     module_function
+
+    def keyword?(name)
+      KEYWORDS.include?(name.downcase)
+    end
 
     def reserved_word?(name)
       RESERVED_WORDS.include?(name.downcase)
@@ -91,7 +104,7 @@ module OpenApiPascal
       # generated method bodies refer to by its plain name (TObject members, the
       # unit qualifiers of Q, the unit's own helper routines, generated types).
       def member_reserved?(name)
-        Naming.class_member?(name) || Q::MEMBER_RESERVED.include?(name.downcase) ||
+        Naming.class_member?(name) || Q.member_reserved?(name) ||
           (@type_prefix && name.match?(@type_prefix))
       end
 
@@ -99,7 +112,7 @@ module OpenApiPascal
         base = base.to_s[0, MAX_LENGTH]
         candidate = base
         candidate += "_" if Naming.reserved_word?(candidate) || (@members && member_reserved?(candidate)) ||
-                     (@reserved && Q::MEMBER_RESERVED.include?(candidate.downcase)) ||
+                     (@reserved && Q.member_reserved?(candidate)) ||
                      (@shadow && @shadow.taken?(candidate))
         stem = candidate
         n = 2

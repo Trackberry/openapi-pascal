@@ -335,7 +335,7 @@ begin
     N := TJsonNode.Parse(Deep);
     N.Free;
   except
-    on E: EJsonError do Msg := E.Message;
+    on E: EJsonError do Msg := ErrorMessage(E);
   end;
   Check(Pos('nesting depth', Msg) > 0, '513 levels give a clear error: ' + Msg);
 end;
@@ -350,7 +350,7 @@ begin
     N := TJsonNode.Parse('{"a":' + #10 + '  tru}');
     N.Free;
   except
-    on E: EJsonError do Msg := E.Message;
+    on E: EJsonError do Msg := ErrorMessage(E);
   end;
   Check(Pos('line 2', Msg) > 0, 'message has the line: ' + Msg);
   Check(Pos('position', Msg) > 0, 'message has the position');
@@ -413,6 +413,7 @@ var
   B: TBytes;
   S: string;
 begin
+  B := nil;
   SetLength(B, 3);
   B[0] := $41; B[1] := $FF; B[2] := $42;
   S := Utf8BytesToString(B);
@@ -484,7 +485,7 @@ begin
   N := TJsonNode.NewObject;
   try
     for I := 0 to 99 do
-      N.Put('k' + IntToStr(I), TJsonNode.NewInt64(I));
+      N.Put('k' + Int64ToText(I), TJsonNode.NewInt64(I));
     CheckEqualInt(100, N.Count, 'count');
     CheckEqualStr('k57', N.Names(57), 'name by index');
     CheckEqualInt(57, N.Find('k57').AsInt64, 'find');
@@ -540,9 +541,10 @@ end;
 
 procedure TestStringArrayHelpers;
 var
-  A, B: TStringArray;
+  A, B: TArray<string>;
   N: TJsonNode;
 begin
+  A := nil;
   SetLength(A, 3);
   A[0] := 'plain';
   A[1] := 'na' + #$00EF + 've' + #$4E2D;
@@ -583,6 +585,86 @@ begin
   end;
 end;
 
+var
+  GArrayNode: TJsonNode;
+
+procedure RaiseInt64OfStrings;
+var
+  N: TJsonNode;
+begin
+  N := TJsonNode.Parse('["x"]');
+  try
+    JsonToInt64Array(N);
+  finally
+    N.Free;
+  end;
+end;
+
+procedure RaiseBooleanOfObject;
+begin
+  JsonToBooleanArray(GArrayNode);
+end;
+
+procedure TestScalarArrayHelpers;
+var
+  N: TJsonNode;
+  I: TArray<Int64>;
+  D: TArray<Double>;
+  B: TArray<Boolean>;
+begin
+  I := nil;
+  SetLength(I, 3);
+  I[0] := -1; I[1] := 9000000000; I[2] := 0;
+  N := Int64ArrayToJson(I);
+  try
+    CheckEqualStr('[-1,9000000000,0]', N.ToJson, 'int64 to json');
+    I := JsonToInt64Array(N);
+    CheckEqualInt(3, Length(I), 'int64 length');
+    CheckEqualInt(9000000000, I[1], 'int64 item');
+  finally
+    N.Free;
+  end;
+  D := nil;
+  SetLength(D, 2);
+  D[0] := 0.5; D[1] := -2;
+  N := DoubleArrayToJson(D);
+  try
+    CheckEqualStr('[0.5,-2]', N.ToJson, 'double to json');
+    D := JsonToDoubleArray(N);
+    CheckEqualFloat(0.5, D[0], 'double item');
+    CheckEqualFloat(-2, D[1], 'integer reads as double');
+  finally
+    N.Free;
+  end;
+  B := nil;
+  SetLength(B, 2);
+  B[0] := True; B[1] := False;
+  N := BooleanArrayToJson(B);
+  try
+    CheckEqualStr('[true,false]', N.ToJson, 'boolean to json');
+    B := JsonToBooleanArray(N);
+    Check(B[0] and not B[1], 'boolean items');
+  finally
+    N.Free;
+  end;
+  CheckEqualInt(0, Length(JsonToInt64Array(nil)), 'nil gives empty int64 array');
+  CheckRaises(EJsonError, RaiseInt64OfStrings, 'string item in an int64 array raises');
+  N := TJsonNode.Parse('{}');
+  try
+    GArrayNode := N;
+    CheckRaises(EJsonError, RaiseBooleanOfObject, 'object is not a boolean array');
+  finally
+    N.Free;
+  end;
+end;
+
+procedure TestIsKnownMember;
+begin
+  Check(IsKnownMember('b', ['a', 'b']), 'listed member');
+  Check(not IsKnownMember('B', ['a', 'b']), 'case sensitive');
+  Check(not IsKnownMember('x', []), 'empty list');
+end;
+
 procedure RunJsonTests;
 begin
   RunTest('json scalars', TestScalars);
@@ -609,6 +691,8 @@ begin
   RunTest('json refused node is freed', TestOwnershipOnWrongKind);
   RunTest('json NewDouble non-finite', TestNewDoubleRejectsNonFinite);
   RunTest('json string array helpers', TestStringArrayHelpers);
+  RunTest('json scalar array helpers', TestScalarArrayHelpers);
+  RunTest('json known members', TestIsKnownMember);
 end;
 
 end.
